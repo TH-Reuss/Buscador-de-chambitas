@@ -19,8 +19,8 @@ import { generarId } from '../store';
 // Fecha de publicación: las tarjetas no traen fecha, pero la página de detalle de cada
 // oferta (`data-url`, sin redirección) incluye un JSON-LD `JobPosting` con `datePosted`.
 // Se pide con `fetch` desde la misma página de resultados (mismas cookies), SOLO para
-// ofertas nuevas (no guardadas aún), de a una, con pausa y con un tope por corrida.
-// Se hace SIEMPRE para las nuevas (no solo con `dias`): la fecha también se ve en el panel.
+// ofertas sin fecha exacta (nuevas o ya guardadas sin fecha), de a una, con pausa y con un
+// tope por corrida. Se hace SIEMPRE (no solo con `dias`): la fecha también se ve en el panel.
 // Si el sitio responde 429 / no-200 / anti-bot / timeout, se deja de pedir detalles en
 // esa corrida; las ofertas restantes quedan sin fecha (nunca se descartan por eso).
 const BASE = 'https://cl.trabajo.org';
@@ -182,15 +182,15 @@ function pedirDetalleEnPagina(page: Page, url: string): Promise<{ status: number
   }, url);
 }
 
-// Completa `publicada_en` leyendo el detalle de las ofertas nuevas. Se detiene al primer
+// Completa `publicada_en` leyendo el detalle de las ofertas sin fecha exacta. Se detiene al primer
 // bloqueo o error; las que queden sin fecha se mantienen (nunca se descartan por eso).
 export async function completarFechas(ofertas: OfertaCruda[], conFecha: Set<string>, deps: DepsDetalle): Promise<void> {
   const nuevas = planearDetalles(ofertas, conFecha, Infinity).length;
   const pendientes = planearDetalles(ofertas, conFecha);
   if (pendientes.length === 0) return;
-  console.log(`   Trabajo.org: leyendo la fecha de ${pendientes.length} ofertas nuevas (~${Math.ceil((pendientes.length * PAUSA_DETALLE_MS) / 1000)} s)...`);
+  console.log(`   Trabajo.org: leyendo la fecha de ${pendientes.length} ofertas sin fecha (~${Math.ceil((pendientes.length * PAUSA_DETALLE_MS) / 1000)} s)...`);
   if (nuevas > pendientes.length) {
-    console.warn(`   ⚠ Trabajo.org: ${nuevas - pendientes.length} ofertas nuevas quedan sin fecha (tope de ${MAX_DETALLES} por corrida).`);
+    console.warn(`   ⚠ Trabajo.org: ${nuevas - pendientes.length} ofertas quedan sin fecha (tope de ${MAX_DETALLES} por corrida).`);
   }
   let leidas = 0;
   for (const [i, o] of pendientes.entries()) {
@@ -284,7 +284,8 @@ export async function scrapeTrabajoOrg(
         console.warn(`   ⚠ Trabajo.org: no pude leer las fechas: ${e.message}`);
       }
       // Tras leer los detalles: lo que siga sin fecha y vino del filtro `fresh=1` es de las últimas 24 h.
-      // Si una misma URL salió también sin filtrar en otra búsqueda, no cuenta (solo el filtrado seguro).
+      // Basta con que la URL haya salido en UN resultado con el filtro confirmado: eso prueba que es de
+      // las últimas 24 h, aunque en otra búsqueda haya salido sin filtrar.
       inferirFechaPorTramo([...porUrl.values()].filter((o) => delFiltro.has(o.url)), tramoTrabajoOrg(dias), !!fresh);
     });
   } catch (e: any) {
