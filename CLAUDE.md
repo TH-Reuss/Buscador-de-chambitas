@@ -106,6 +106,12 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
   normalizados (sin tildes/mayúsculas/símbolos); si esa huella ya existe, no se
   agrega aunque venga de otra fuente (la misma chamba en GetOnBoard y Trabajando
   se guarda una sola vez). Es dedupe hacia adelante: no borra lo ya guardado.
+  **Backfill de fecha:** si una oferta ya guardada no tiene `publicada_en` (o la tiene
+  `fecha_aproximada` y la nueva es exacta), `agregarNuevas()` la completa cuando una búsqueda
+  la vuelve a traer (mismo id) o trae su duplicado de otra página (misma huella), y devuelve
+  `fechasCompletadas`. No toca estado, puntaje, visitada ni `actualizada_en`. Limitación: el
+  filtro de `dias` de `match.ts` corre ANTES del store, así que copias más viejas que el
+  límite no llegan al backfill; y solo se completa lo que la búsqueda vuelve a encontrar.
 - `tipos.ts` — tipos compartidos.
 
 - `fuentes/` — un scraper por página:
@@ -181,8 +187,8 @@ anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
   "sin resultados" legítimo (verificado en vivo con `fresh=1`): se devuelve [] y se respeta la ventana
   (`elegirResultados()`, `paginaSinResultados()`). `completarFechas()` recibe `pedirDetalle`/`esperar`
   inyectados para probarlo sin red.
-- Trabajo.org, fechas: las tarjetas no traen fecha. Solo para ofertas NO guardadas aún (`buscar.ts`
-  pasa el set de ids del perfil), se hace `fetch` del detalle desde la página de resultados, de a una,
+- Trabajo.org, fechas: las tarjetas no traen fecha. Solo para ofertas sin fecha (`buscar.ts`
+  pasa `idsConFecha()`: ids guardados que YA tienen fecha, así también se piden las guardadas sin fecha), se hace `fetch` del detalle desde la página de resultados, de a una,
   con pausa de 2 s y tope `MAX_DETALLES` (30) por corrida. Ante 429/no-200/anti-bot/timeout se corta
   y el resto queda sin fecha (nunca se descarta). Se hace siempre (no solo con `--dias`) porque la fecha se ve en el panel.
   Limitación: ofertas descartadas por el perfil o duplicadas por contenido no se guardan, así que se re-piden en cada corrida (cuentan para el tope).

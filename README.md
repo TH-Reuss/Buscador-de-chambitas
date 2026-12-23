@@ -110,6 +110,8 @@ Cada página lo soporta distinto:
 - El panel también filtra por fecha ("Publicadas: hoy / últimos 3, 7, 14 o 30 días"),
   combinable con las pestañas y el buscador, y los números de las pestañas respetan ese
   filtro. Las ofertas sin fecha se muestran igual, salvo que marques "Ocultar sin fecha".
+- Las ofertas que ya tenías guardadas sin fecha (de antes de esta función) la reciben
+  automáticamente cuando una búsqueda las vuelve a encontrar; `buscar` avisa cuántas.
 
 ## Tests
 

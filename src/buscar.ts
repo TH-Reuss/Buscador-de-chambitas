@@ -1,7 +1,7 @@
 import { cargarPerfil } from './perfil';
 import { perfilArg, leerDias, resolverDias } from './args';
 import { puntuar, aOfertaGuardable } from './match';
-import { agregarNuevas, cargar } from './store';
+import { agregarNuevas, idsConFecha } from './store';
 import { OfertaCruda, Oferta } from './tipos';
 import { scrapeGetOnBoard } from './fuentes/getonboard';
 import { scrapeComputrabajo } from './fuentes/computrabajo';
@@ -51,9 +51,8 @@ async function main() {
   }
   if (perfil.fuentes.trabajoorg) {
     console.log('→ Trabajo.org...');
-    // Solo se pide la fecha (detalle) de las ofertas que aún no están guardadas en este perfil.
-    const conocidas = new Set(cargar(nombrePerfil).map((o) => o.id));
-    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, conocidas)));
+    // Se pide la fecha (detalle) de las ofertas nuevas y de las guardadas que aún no la tienen.
+    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, idsConFecha(nombrePerfil))));
   }
   if (perfil.fuentes.laborum) {
     console.log('→ Laborum...');
@@ -83,12 +82,15 @@ async function main() {
   // Ordenar por puntaje (mejores primero) antes de guardar.
   aceptadas.sort((a, b) => b.puntaje - a.puntaje);
 
-  const { agregadas, total, duplicadas } = agregarNuevas(aceptadas, nombrePerfil);
+  const { agregadas, total, duplicadas, fechasCompletadas } = agregarNuevas(aceptadas, nombrePerfil);
 
   console.log(`\n✅ Listo:`);
   console.log(`   ${aceptadas.length} calzaron con tu perfil (${descartadas} descartadas por filtro)`);
   if (duplicadas > 0) {
     console.log(`   ${duplicadas} eran la misma oferta en otra página (no se repiten)`);
+  }
+  if (fechasCompletadas > 0) {
+    console.log(`   ${fechasCompletadas} ofertas ya guardadas recibieron su fecha de publicación`);
   }
   console.log(`   ${agregadas} son NUEVAS (no las habías visto antes)`);
   console.log(`   ${total} ofertas en total en tu lista\n`);

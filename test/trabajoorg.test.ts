@@ -150,6 +150,11 @@ describe('planearDetalles() (qué ofertas pedir al detalle)', () => {
     assert.deepEqual(planearDetalles([mk(1), mk(2)], conocidas, 10), [mk(2)]);
   });
 
+  test('pide el detalle de una oferta guardada que sigue sin fecha (backfill): el set trae solo las que ya tienen fecha', () => {
+    const conFecha = new Set([generarId('trabajoorg', mk(1).url)]); // mk(2) está guardada pero sin fecha: no está en el set
+    assert.deepEqual(planearDetalles([mk(1), mk(2)], conFecha, 10), [mk(2)]);
+  });
+
   test('respeta el tope y el orden', () => {
     const r = planearDetalles([mk(1), mk(2), mk(3)], new Set(), 2);
     assert.deepEqual(r, [mk(1), mk(2)]);
@@ -198,7 +203,7 @@ describe('completarFechas() (orquestación del detalle)', () => {
     assert.equal(pausas.length, 2);
   });
 
-  test('no pide las ofertas ya conocidas ni las que ya traen fecha', async () => {
+  test('no pide las que ya están guardadas con fecha ni las que ya traen fecha', async () => {
     const ofertas = [mk(1), mk(2), { ...mk(3), publicada_en: '2026-12-01' }];
     const { deps, pedidas } = armar([{ status: 200, html: JSONLD('2026-12-20') }]);
     await completarFechas(ofertas, new Set([generarId('trabajoorg', mk(1).url)]), deps);

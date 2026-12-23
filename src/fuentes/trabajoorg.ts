@@ -113,14 +113,15 @@ export function elegirResultados<T>(
   return { ofertas: sinFiltrar, fallback: sinFiltrar.length > 0, motivo };
 }
 
-// Ofertas a las que vale la pena pedirles el detalle: sin fecha y aún no guardadas
-// (id = fuente + url, igual que el store), hasta `max`.
+// Ofertas a las que vale la pena pedirles el detalle: sin fecha y que el perfil aún no
+// tenga guardadas CON fecha (las nuevas, y también las guardadas que quedaron sin fecha:
+// así se completan solas). id = fuente + url, igual que el store. Hasta `max`.
 export function planearDetalles<T extends { url: string; publicada_en?: string }>(
   ofertas: T[],
-  conocidas: Set<string>,
+  conFecha: Set<string>,
   max: number = MAX_DETALLES
 ): T[] {
-  return ofertas.filter((o) => !o.publicada_en && !conocidas.has(generarId('trabajoorg', o.url))).slice(0, max);
+  return ofertas.filter((o) => !o.publicada_en && !conFecha.has(generarId('trabajoorg', o.url))).slice(0, max);
 }
 
 // Lee las tarjetas de la página de resultados abierta.
@@ -183,9 +184,9 @@ function pedirDetalleEnPagina(page: Page, url: string): Promise<{ status: number
 
 // Completa `publicada_en` leyendo el detalle de las ofertas nuevas. Se detiene al primer
 // bloqueo o error; las que queden sin fecha se mantienen (nunca se descartan por eso).
-export async function completarFechas(ofertas: OfertaCruda[], conocidas: Set<string>, deps: DepsDetalle): Promise<void> {
-  const nuevas = planearDetalles(ofertas, conocidas, Infinity).length;
-  const pendientes = planearDetalles(ofertas, conocidas);
+export async function completarFechas(ofertas: OfertaCruda[], conFecha: Set<string>, deps: DepsDetalle): Promise<void> {
+  const nuevas = planearDetalles(ofertas, conFecha, Infinity).length;
+  const pendientes = planearDetalles(ofertas, conFecha);
   if (pendientes.length === 0) return;
   console.log(`   Trabajo.org: leyendo la fecha de ${pendientes.length} ofertas nuevas (~${Math.ceil((pendientes.length * PAUSA_DETALLE_MS) / 1000)} s)...`);
   if (nuevas > pendientes.length) {
@@ -217,11 +218,12 @@ export async function completarFechas(ofertas: OfertaCruda[], conocidas: Set<str
   console.log(`   Trabajo.org: ${leidas}/${pendientes.length} ofertas con fecha de publicación.`);
 }
 
-// `conocidas`: ids (generarId) de las ofertas ya guardadas del perfil; a esas NO se les pide el detalle.
+// `conFecha`: ids (generarId) de las ofertas ya guardadas del perfil que YA tienen fecha; a esas NO se
+// les pide el detalle (las guardadas sin fecha sí, dentro del tope MAX_DETALLES).
 export async function scrapeTrabajoOrg(
   busquedas: string[],
   dias?: number,
-  conocidas: Set<string> = new Set()
+  conFecha: Set<string> = new Set()
 ): Promise<OfertaCruda[]> {
   const fresh = paramTrabajoOrg(dias);
   const porUrl = new Map<string, OfertaCruda>();
@@ -271,7 +273,7 @@ export async function scrapeTrabajoOrg(
       try {
         // fetch necesita estar en el origen del sitio para compartir cookies.
         if (!page.url().startsWith(BASE)) await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
-        await completarFechas([...porUrl.values()], conocidas, {
+        await completarFechas([...porUrl.values()], conFecha, {
           pedirDetalle: (url) => pedirDetalleEnPagina(page, url),
           esperar: (ms) => page.waitForTimeout(ms),
         });

@@ -55,10 +55,34 @@ export function guardar(ofertas: Oferta[], perfil?: string): void {
   fs.writeFileSync(rutaDatos(perfil), JSON.stringify(ofertas, null, 2), 'utf8');
 }
 
+// Ids de las ofertas guardadas que ya tienen fecha de publicación. Trabajo.org lo usa
+// para no pedir el detalle de lo que ya está resuelto (y sí el de lo guardado sin fecha).
+export function idsConFecha(perfil?: string): Set<string> {
+  return new Set(cargar(perfil).filter((o) => o.publicada_en).map((o) => o.id));
+}
+
+// Completa la fecha de una oferta ya guardada con la que trae otra copia (misma oferta
+// vista de nuevo, o la misma chamba en otra página). Solo llena si falta, o si la guardada
+// es aproximada y la nueva es exacta; no toca estado, puntaje, visitada ni actualizada_en.
+function completarFecha(guardada: Oferta, nueva: Oferta): boolean {
+  if (!nueva.publicada_en) return false;
+  const faltaba = !guardada.publicada_en;
+  const mejora = !!guardada.fecha_aproximada && !nueva.fecha_aproximada;
+  if (!faltaba && !mejora) return false;
+  guardada.publicada_en = nueva.publicada_en;
+  if (nueva.fecha_aproximada) guardada.fecha_aproximada = true;
+  else delete guardada.fecha_aproximada;
+  return true;
+}
+
 // Agrega solo las ofertas realmente nuevas. Descarta dos tipos:
 //  - las ya vistas (mismo id = misma fuente+url, de una corrida anterior), y
 //  - las repetidas de otra página (misma huella de contenido título+empresa).
-// Devuelve cuántas se agregaron y cuántas se saltaron por ser duplicado entre páginas.
+// En ambos casos, si la guardada no tenía fecha de publicación (o la tenía aproximada) y
+// la copia nueva sí, se le completa la fecha ("backfill"). Ojo: el filtro de `dias` de
+// match.ts corre antes, así que una copia más vieja que el límite no llega hasta acá.
+// Devuelve cuántas se agregaron, cuántas se saltaron por ser duplicado entre páginas y
+// a cuántas ya guardadas se les completó la fecha.
 export function agregarNuevas(
   nuevas: Oferta[],
   perfil?: string
@@ -66,27 +90,41 @@ export function agregarNuevas(
   agregadas: number;
   total: number;
   duplicadas: number;
+  fechasCompletadas: number;
 } {
   const actuales = cargar(perfil);
-  const idsExistentes = new Set(actuales.map((o) => o.id));
-  const clavesExistentes = new Set(actuales.map((o) => claveContenido(o.titulo, o.empresa)));
+  const porId = new Map(actuales.map((o) => [o.id, o]));
+  const porClave = new Map<string, Oferta>();
+  for (const o of actuales) {
+    const c = claveContenido(o.titulo, o.empresa);
+    if (!porClave.has(c)) porClave.set(c, o);
+  }
+  const clavesNuevas = new Set<string>();
+  const completadas = new Set<string>();
 
   const aAgregar: Oferta[] = [];
   let duplicadas = 0;
   for (const o of nuevas) {
-    if (idsExistentes.has(o.id)) continue; // ya la teníamos (misma fuente+url).
-    const clave = claveContenido(o.titulo, o.empresa);
-    if (clavesExistentes.has(clave)) {
-      duplicadas++; // misma oferta que otra ya guardada, pero en otra página.
+    const guardada = porId.get(o.id);
+    if (guardada) {
+      // ya la teníamos (misma fuente+url): solo se le completa la fecha si corresponde.
+      if (completarFecha(guardada, o)) completadas.add(guardada.id);
       continue;
     }
-    clavesExistentes.add(clave);
+    const clave = claveContenido(o.titulo, o.empresa);
+    const gemela = porClave.get(clave);
+    if (gemela || clavesNuevas.has(clave)) {
+      duplicadas++; // misma oferta que otra ya guardada, pero en otra página.
+      if (gemela && completarFecha(gemela, o)) completadas.add(gemela.id);
+      continue;
+    }
+    clavesNuevas.add(clave);
     aAgregar.push(o);
   }
 
   const combinadas = [...actuales, ...aAgregar];
   guardar(combinadas, perfil);
-  return { agregadas: aAgregar.length, total: combinadas.length, duplicadas };
+  return { agregadas: aAgregar.length, total: combinadas.length, duplicadas, fechasCompletadas: completadas.size };
 }
 
 export function cambiarEstado(id: string, estado: Estado, perfil?: string): boolean {
