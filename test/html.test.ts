@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { paginaHtml } from '../src/html';
 
+// "Ahora" fijo del sandbox: el script del panel llama a `new Date()` / `Date.now()`,
+// así que inyectamos un Date que sin argumentos devuelve siempre este instante.
+// Evita que el test falle si corre justo al cruzar la medianoche local.
+const AHORA = new Date(2026, 11, 23, 12, 0, 0);
+class FechaFija extends Date {
+  constructor(...args: any[]) {
+    if (args.length === 0) super(AHORA.getTime());
+    else super(...(args as [any]));
+  }
+  static now() {
+    return AHORA.getTime();
+  }
+}
+
 // Ejecuta el JS del panel en un contexto aislado con un DOM falso (sin red ni navegador)
 // para probar la lógica de fechas y orden de la lista.
 function cargarPanel(ofertas: any[]) {
@@ -14,14 +28,14 @@ function cargarPanel(ofertas: any[]) {
     document: { getElementById: el },
     fetch: async () => ({ json: async () => ofertas }),
     window: { open() {} },
-    Date,
+    Date: FechaFija,
     console,
   });
   vm.runInContext(script, ctx);
   return { ctx, elementos };
 }
 
-const hoy = new Date();
+const hoy = AHORA;
 const iso = (diasAtras: number) => {
   const d = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - diasAtras);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
