@@ -78,6 +78,17 @@ describe('agregarNuevas()', () => {
     assert.equal(r.total, 1);
   });
 
+  test('duplicados en la misma corrida: la copia con fecha completa a la que se guarda', () => {
+    const sinFecha = oferta({ fuente: 'getonboard', url: 'https://a.cl/1' });
+    const conFecha = oferta({ fuente: 'laborum', url: 'https://b.cl/9', publicada_en: '2026-12-20' });
+    const r = agregarNuevas([sinFecha, conFecha], PERFIL);
+    assert.equal(r.agregadas, 1);
+    assert.equal(r.duplicadas, 1);
+    const [guardada] = cargar(PERFIL);
+    assert.equal(guardada.fuente, 'getonboard');
+    assert.equal(guardada.publicada_en, '2026-12-20');
+  });
+
   // La misma chamba publicada en dos portales: distinta url (distinto id) pero
   // mismo título + empresa. Debe guardarse una sola vez.
   test('dedupe entre portales: misma chamba, distinta fuente', () => {

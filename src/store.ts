@@ -100,7 +100,8 @@ export function agregarNuevas(
     const c = claveContenido(o.titulo, o.empresa);
     if (!porClave.has(c)) porClave.set(c, o);
   }
-  const clavesNuevas = new Set<string>();
+  // Copias nuevas ya aceptadas en esta corrida, por huella de contenido.
+  const nuevasPorClave = new Map<string, Oferta>();
   const completadas = new Set<string>();
 
   const aAgregar: Oferta[] = [];
@@ -114,12 +115,15 @@ export function agregarNuevas(
     }
     const clave = claveContenido(o.titulo, o.empresa);
     const gemela = porClave.get(clave);
-    if (gemela || clavesNuevas.has(clave)) {
-      duplicadas++; // misma oferta que otra ya guardada, pero en otra página.
+    const gemelaNueva = nuevasPorClave.get(clave);
+    if (gemela || gemelaNueva) {
+      duplicadas++; // misma oferta que otra ya guardada (o recién aceptada), pero en otra página.
       if (gemela && completarFecha(gemela, o)) completadas.add(gemela.id);
+      // Si la copia aceptada en esta misma corrida no tenía fecha, la toma de esta.
+      if (gemelaNueva) completarFecha(gemelaNueva, o);
       continue;
     }
-    clavesNuevas.add(clave);
+    nuevasPorClave.set(clave, o);
     aAgregar.push(o);
   }
 
