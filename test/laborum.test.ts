@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { esLineaFecha, parsearTarjeta } from '../src/fuentes/laborum';
+import { esLineaFecha, parsearTarjeta, urlListado } from '../src/fuentes/laborum';
 
 describe('esLineaFecha() (Laborum)', () => {
   test('reconoce las variantes de "actualizado/publicado"', () => {
@@ -53,5 +53,27 @@ describe('parsearTarjeta() (Laborum)', () => {
   test('sin línea de fecha deja fechaTexto vacío; sin líneas útiles devuelve undefined', () => {
     assert.equal(parsearTarjeta(['Dev', 'Empresa'], href, BASE)!.fechaTexto, '');
     assert.equal(parsearTarjeta(['Actualizado hoy', '4.0'], href, BASE), undefined);
+  });
+});
+
+describe('urlListado() (Laborum)', () => {
+  test('sin dias: URL de siempre, con y sin página', () => {
+    assert.equal(urlListado('Desarrollador', 1), 'https://www.laborum.cl/empleos-busqueda-desarrollador.html');
+    assert.equal(urlListado('Desarrollador', 2), 'https://www.laborum.cl/empleos-busqueda-desarrollador.html?page=2');
+  });
+
+  test('con dias: el slug de fecha va antes de "busqueda"', () => {
+    assert.equal(
+      urlListado('Backend Dev', 1, 7),
+      'https://www.laborum.cl/empleos-publicacion-menor-a-7-dias-busqueda-backend-dev.html'
+    );
+    assert.equal(
+      urlListado('Backend Dev', 3, 7),
+      'https://www.laborum.cl/empleos-publicacion-menor-a-7-dias-busqueda-backend-dev.html?page=3'
+    );
+  });
+
+  test('con dias > 30: sin filtro', () => {
+    assert.equal(urlListado('qa', 1, 90), 'https://www.laborum.cl/empleos-busqueda-qa.html');
   });
 });

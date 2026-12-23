@@ -87,7 +87,7 @@ Cada página lo soporta distinto:
 | beBee          | sí (1, 3, 7, 14 o 30 días)              | sí (exacta)                           |
 | Trabajando.com | no                                      | sí (texto relativo)                   |
 | Trabajo.org    | sí (1, 3 o 7 días)                      | no                                    |
-| Laborum        | no                                      | aproximada (ver abajo)                |
+| Laborum        | sí (3, 4, 5, 6, 7, 15 días o 1 mes)     | aproximada (ver abajo)                |
 | ChileTrabajos  | no                                      | no                                    |
 
 - Donde el portal solo ofrece tramos fijos se pide el tramo **más chico que cubra**
@@ -98,7 +98,8 @@ Cada página lo soporta distinto:
 - **Las ofertas sin fecha conocida nunca se descartan por fecha.**
 - **Laborum** solo muestra "Actualizado hace N días", que no es la fecha de
   publicación: se usa como fecha **aproximada** (el panel la marca "aprox."). "Más de
-  N días" se toma como N+1 días.
+  N días" se toma como N+1 días. El filtro de la URL sí es del portal (por fecha de
+  publicación); "1 día" no existe en Laborum, así que 1-3 días piden "menor a 3 días".
 - En el panel cada oferta muestra "publicada hace X días" (o "fecha de publicación
   desconocida") y puedes ordenar por "Publicación más reciente".
 

@@ -29,3 +29,13 @@ export function paramTrabajoOrg(dias?: number): string | undefined {
   const t = elegirTramo(dias, [1, 3, 7]);
   return t === undefined ? undefined : String(t);
 }
+
+// Laborum: filtro `dias_fecha_publicacion` en la RUTA del listado
+// (`/empleos-<slug>-busqueda-<q>.html`). Tramos verificados en vivo: 3, 4, 5, 6, 7 y
+// 15 días, y "1 mes" (se trata como 30). "1 día" y "30 días" devuelven 0 resultados,
+// por eso 1-3 días piden "menor a 3 días".
+export function paramLaborum(dias?: number): string | undefined {
+  const t = elegirTramo(dias === undefined ? undefined : Math.max(dias, 3), [3, 4, 5, 6, 7, 15, 30]);
+  if (t === undefined) return undefined;
+  return t === 30 ? 'publicacion-menor-a-1-mes' : `publicacion-menor-a-${t}-dias`;
+}

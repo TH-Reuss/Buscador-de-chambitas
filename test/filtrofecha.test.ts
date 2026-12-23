@@ -5,6 +5,7 @@ import {
   paramComputrabajo,
   paramBeBee,
   paramTrabajoOrg,
+  paramLaborum,
 } from '../src/fuentes/filtrofecha';
 
 describe('filtros de fecha por URL (tramo más chico que cubre N días)', () => {
@@ -43,5 +44,23 @@ describe('filtros de fecha por URL (tramo más chico que cubre N días)', () => 
     assert.equal(paramTrabajoOrg(8), undefined);
     assert.equal(paramLinkedIn(undefined), undefined);
     assert.equal(paramBeBee(undefined), undefined);
+  });
+});
+
+describe('Laborum: slug dias_fecha_publicacion en la ruta', () => {
+  test('tramo más chico >= N (3, 4, 5, 6, 7, 15 días; 30 = 1 mes)', () => {
+    assert.equal(paramLaborum(1), 'publicacion-menor-a-3-dias'); // "1 día" devuelve 0 en Laborum
+    assert.equal(paramLaborum(3), 'publicacion-menor-a-3-dias');
+    assert.equal(paramLaborum(4), 'publicacion-menor-a-4-dias');
+    assert.equal(paramLaborum(6), 'publicacion-menor-a-6-dias');
+    assert.equal(paramLaborum(7), 'publicacion-menor-a-7-dias');
+    assert.equal(paramLaborum(10), 'publicacion-menor-a-15-dias');
+    assert.equal(paramLaborum(16), 'publicacion-menor-a-1-mes');
+    assert.equal(paramLaborum(30), 'publicacion-menor-a-1-mes');
+  });
+
+  test('sin dias o más de 30: sin filtro', () => {
+    assert.equal(paramLaborum(undefined), undefined);
+    assert.equal(paramLaborum(31), undefined);
   });
 });

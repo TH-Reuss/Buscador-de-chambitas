@@ -1,5 +1,6 @@
 import { OfertaCruda } from '../tipos';
 import { fechaOferta } from '../fecha';
+import { paramLaborum } from './filtrofecha';
 import { conNavegador } from './navegador';
 import { Page } from 'playwright';
 
@@ -74,8 +75,18 @@ export function parsearTarjeta(
   };
 }
 
-async function leerPagina(page: Page, query: string, pagina: number): Promise<OfertaCruda[]> {
-  const url = `${BASE}/empleos-busqueda-${slug(query)}.html` + (pagina > 1 ? `?page=${pagina}` : '');
+// URL del listado. Con `dias` se inserta el filtro de fecha de Laborum en la ruta:
+// /empleos-publicacion-menor-a-7-dias-busqueda-<q>.html (y `?page=N` para paginar).
+export function urlListado(query: string, pagina: number, dias?: number): string {
+  const filtro = paramLaborum(dias);
+  return (
+    `${BASE}/empleos-${filtro ? filtro + '-' : ''}busqueda-${slug(query)}.html` +
+    (pagina > 1 ? `?page=${pagina}` : '')
+  );
+}
+
+async function leerPagina(page: Page, query: string, pagina: number, dias?: number): Promise<OfertaCruda[]> {
+  const url = urlListado(query, pagina, dias);
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForSelector('a[href^="/empleos/"]', { timeout: 12000 }).catch(() => {});
   // El listado se pinta con JS: le damos un respiro.
@@ -116,9 +127,9 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
   return tarjetas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto, true) }));
 }
 
-// Laborum no tiene filtro por fecha en la URL: `dias` solo se acepta por uniformidad
-// (el recorte lo hace el filtro local de match.ts con la fecha aproximada).
-export async function scrapeLaborum(busquedas: string[], _dias?: number): Promise<OfertaCruda[]> {
+// `dias` activa el filtro de fecha de la URL (tramo más chico que cubra N); el recorte
+// fino lo hace el filtro local de match.ts con la fecha aproximada.
+export async function scrapeLaborum(busquedas: string[], dias?: number): Promise<OfertaCruda[]> {
   const porUrl = new Map<string, OfertaCruda>();
   try {
     // Un solo navegador para todas las búsquedas y páginas.
@@ -126,7 +137,7 @@ export async function scrapeLaborum(busquedas: string[], _dias?: number): Promis
       for (const q of busquedas) {
         for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
           try {
-            const ofertas = await leerPagina(page, q, pagina);
+            const ofertas = await leerPagina(page, q, pagina, dias);
             if (ofertas.length === 0) break; // no hay más páginas
             let nuevas = 0;
             for (const o of ofertas) {

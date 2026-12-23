@@ -157,7 +157,10 @@ anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
 - Filtro por URL (`fuentes/filtrofecha.ts`): regla de tramos = el tramo MÁS CHICO >= N;
   si N supera el mayor tramo, sin filtro en la URL. LinkedIn `f_TPR=r86400|r604800|r2592000`,
   Computrabajo `pubdate=1|3|7|15|30`, beBee `postedWithin=24h|3d|7d|14d|30d`,
-  Trabajo.org `fresh=1|3|7`.
+  Trabajo.org `fresh=1|3|7`, Laborum slug en la RUTA (`paramLaborum`):
+  `/empleos-publicacion-menor-a-<3|4|5|6|7|15>-dias-busqueda-<q>.html` o
+  `publicacion-menor-a-1-mes` (=30); "1 dia" y "30-dias" devuelven 0, por eso 1-3 → 3.
+  Con paginación: `...-busqueda-<q>.html?page=N` (verificado en vivo; `urlListado()`).
 - Fecha por fuente: GetOnBoard `published_at` (unix); LinkedIn y beBee `time[datetime]`
   (el texto puede venir vacío); Computrabajo texto relativo en `p.fs13.fc_aux`;
   Trabajando `.date` dentro de `.result-box-container`; Trabajo.org no tiene fecha;
