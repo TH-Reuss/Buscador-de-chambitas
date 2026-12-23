@@ -26,3 +26,21 @@ export function perfilArg(argv: string[] = process.argv.slice(2)): string | unde
   }
   return undefined;
 }
+
+// Lee --dias N (o --dias=N): solo ofertas publicadas hace N días o menos.
+// Debe ser un entero positivo; si no, se ignora (undefined = sin filtro).
+//
+// Uso:  npm run buscar -- --dias 7
+export function diasArg(argv: string[] = process.argv.slice(2)): number | undefined {
+  const aEntero = (texto?: string): number | undefined => {
+    if (!texto || !/^\d+$/.test(texto.trim())) return undefined;
+    const n = Number(texto);
+    return n > 0 ? n : undefined;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--dias') return aEntero(argv[i + 1]);
+    if (a.startsWith('--dias=')) return aEntero(a.slice('--dias='.length));
+  }
+  return undefined;
+}

@@ -99,3 +99,29 @@ describe('puntuar() — otros filtros', () => {
     assert.equal(r.puntaje, 0);
   });
 });
+
+describe('puntuar() — filtro por fecha de publicación', () => {
+  const ahora = new Date(2026, 11, 23, 12, 0, 0);
+  const conLimite = { ...perfil, dias_maximos: 7 };
+
+  test('descarta una oferta con fecha más antigua que el límite', () => {
+    const r = puntuar(oferta({ titulo: 'Desarrollador PHP', publicada_en: '2026-12-10' }), conLimite, ahora);
+    assert.equal(r.aceptada, false);
+    assert.equal(r.motivo, 'publicada hace 13 días (> 7)');
+  });
+
+  test('acepta una oferta justo en el límite', () => {
+    const r = puntuar(oferta({ titulo: 'Desarrollador PHP', publicada_en: '2026-12-16' }), conLimite, ahora);
+    assert.equal(r.aceptada, true);
+  });
+
+  test('NUNCA descarta una oferta sin fecha conocida', () => {
+    const r = puntuar(oferta({ titulo: 'Desarrollador PHP' }), conLimite, ahora);
+    assert.equal(r.aceptada, true);
+  });
+
+  test('sin dias_maximos no filtra por fecha aunque sea muy antigua', () => {
+    const r = puntuar(oferta({ titulo: 'Desarrollador PHP', publicada_en: '2020-01-01' }), perfil, ahora);
+    assert.equal(r.aceptada, true);
+  });
+});

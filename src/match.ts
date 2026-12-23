@@ -1,5 +1,6 @@
 import { OfertaCruda, Oferta, Perfil } from './tipos';
 import { generarId } from './store';
+import { diasDesde } from './fecha';
 
 // Quita tildes y pasa a minúsculas para comparar sin importar acentos.
 function normalizar(texto: string): string {
@@ -26,8 +27,22 @@ export interface Resultado {
 }
 
 // Puntúa una oferta contra el perfil. Sin IA: solo palabras clave.
-export function puntuar(oferta: OfertaCruda, perfil: Perfil): Resultado {
+export function puntuar(oferta: OfertaCruda, perfil: Perfil, ahora: Date = new Date()): Resultado {
   const texto = `${oferta.titulo} ${oferta.descripcion} ${oferta.tags.join(' ')} ${oferta.empresa}`;
+
+  // 0) Filtro por fecha de publicación (opcional). Solo descarta ofertas CON fecha
+  // conocida y más antigua que el límite: las que no traen fecha se mantienen.
+  if (perfil.dias_maximos && oferta.publicada_en) {
+    const dias = diasDesde(oferta.publicada_en, ahora);
+    if (dias > perfil.dias_maximos) {
+      return {
+        aceptada: false,
+        motivo: `publicada hace ${dias} días (> ${perfil.dias_maximos})`,
+        puntaje: 0,
+        coincidencias: [],
+      };
+    }
+  }
 
   // 1) Filtro de exclusión: si el TÍTULO del cargo contiene algo de "evitar", fuera.
   // OJO: se mira solo el título a propósito. Antes se revisaba todo el aviso y se

@@ -13,6 +13,8 @@ export interface OfertaCruda {
   salario: string;       // texto libre, "" si no informa
   descripcion: string;   // texto plano (sin HTML)
   tags: string[];
+  publicada_en?: string;       // ISO date (YYYY-MM-DD) de publicación; undefined = no se sabe
+  fecha_aproximada?: boolean;  // true si publicada_en es una estimación (ej. Laborum)
 }
 
 // Oferta ya guardada en data/ofertas.json
@@ -37,4 +39,5 @@ export interface Perfil {
   };
   puntaje_minimo: number;
   fuentes: Record<string, boolean>;
+  dias_maximos?: number;     // opcional: solo ofertas publicadas hace N días o menos
 }

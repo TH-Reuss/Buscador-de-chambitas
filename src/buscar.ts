@@ -1,5 +1,5 @@
 import { cargarPerfil } from './perfil';
-import { perfilArg } from './args';
+import { perfilArg, diasArg } from './args';
 import { puntuar, aOfertaGuardable } from './match';
 import { agregarNuevas } from './store';
 import { OfertaCruda, Oferta } from './tipos';
@@ -15,9 +15,14 @@ import { scrapeLinkedIn } from './fuentes/linkedin';
 async function main() {
   const nombrePerfil = perfilArg();
   const perfil = cargarPerfil(nombrePerfil);
+  // --dias en la línea de comandos manda sobre dias_maximos del perfil.
+  const dias = diasArg() ?? perfil.dias_maximos;
+  if (dias) perfil.dias_maximos = dias;
   console.log(`\n🔎 Buscando chambas para ${perfil.nombre}`);
   if (nombrePerfil) console.log(`   Perfil: ${nombrePerfil} (data/ofertas.${nombrePerfil}.json)`);
-  console.log(`   Búsquedas: ${perfil.busquedas.join(', ')}\n`);
+  console.log(`   Búsquedas: ${perfil.busquedas.join(', ')}`);
+  if (dias) console.log(`   Solo ofertas publicadas hace ${dias} días o menos`);
+  console.log();
 
   const crudas: OfertaCruda[] = [];
 

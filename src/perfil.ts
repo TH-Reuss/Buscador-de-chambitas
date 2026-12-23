@@ -11,6 +11,17 @@ function rutaPerfil(perfil?: string): string {
   return path.join(process.cwd(), archivo);
 }
 
+// dias_maximos debe ser un entero positivo; si no, se ignora (sin filtro por fecha).
+export function normalizarDiasMaximos(valor: unknown): number | undefined {
+  if (valor === undefined || valor === null || valor === '') return undefined;
+  const n = Number(valor);
+  if (!Number.isInteger(n) || n <= 0) {
+    console.warn(`⚠️  dias_maximos="${valor}" no es un entero positivo; se ignora.`);
+    return undefined;
+  }
+  return n;
+}
+
 // Carga y valida (suavemente) el profile del usuario.
 export function cargarPerfil(perfil?: string): Perfil {
   const ruta = rutaPerfil(perfil);
@@ -34,5 +45,6 @@ export function cargarPerfil(perfil?: string): Perfil {
     },
     puntaje_minimo: bruto.puntaje_minimo ?? 1,
     fuentes: bruto.fuentes ?? { getonboard: true },
+    dias_maximos: normalizarDiasMaximos(bruto.dias_maximos),
   };
 }
