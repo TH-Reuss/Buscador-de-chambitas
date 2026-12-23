@@ -74,6 +74,11 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
   descarta nada al buscar y la lista principal queda revisable. Hay un selector de
   orden (mejor calce / más recientes / título / empresa); en Postuladas "más
   recientes" usa `actualizada_en` (cuándo postuló), en el resto `encontrada_en`.
+  También filtra por fecha de publicación en el cliente (select "Publicadas: ..." +
+  checkbox "Ocultar sin fecha", `pasaFecha()`/`diasPublicada()`, mismo día local que
+  `textoPublicacion`): se combina con pestañas y buscador, y los conteos de las
+  pestañas y el contador de resultados respetan el filtro de fecha (no el de texto).
+  Por defecto "cualquier fecha" y las sin fecha se muestran (regla de no descartar).
 - `perfil.ts` — carga y valida `profile.yaml`. `dias_maximos` es opcional (entero
   positivo; si es inválido se ignora con aviso).
 - `fecha.ts` — funciones puras de fechas (con "ahora" inyectable para tests): parsea

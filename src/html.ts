@@ -27,6 +27,8 @@ export function paginaHtml(): string {
   .buscador .cont { color:var(--muted); font-size:12px; }
   .sel-orden { padding:8px 10px; border-radius:8px; background:var(--card); color:var(--txt);
          border:1px solid var(--line); font-size:13px; cursor:pointer; }
+  .chk-fecha { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:12px;
+         white-space:nowrap; cursor:pointer; }
   .btn-excel { margin-left:auto; padding:8px 14px; border-radius:8px; background:rgba(46,204,113,.15);
          color:#7fe0a5; border:1px solid rgba(46,204,113,.4); font-size:13px; font-weight:600;
          text-decoration:none; white-space:nowrap; }
@@ -79,6 +81,17 @@ export function paginaHtml(): string {
       <option value="titulo">Título A-Z</option>
       <option value="empresa">Empresa A-Z</option>
     </select>
+    <select id="fecha" class="sel-orden" onchange="setFechaMax(this.value)" title="Filtrar por fecha de publicación">
+      <option value="">Publicadas: cualquier fecha</option>
+      <option value="0">Publicadas: hoy</option>
+      <option value="3">Publicadas: últimos 3 días</option>
+      <option value="7">Publicadas: últimos 7 días</option>
+      <option value="14">Publicadas: últimos 14 días</option>
+      <option value="30">Publicadas: últimos 30 días</option>
+    </select>
+    <label class="chk-fecha" title="Esconde las ofertas cuya fecha de publicación no se conoce">
+      <input type="checkbox" id="sinfecha" onchange="setSinFecha(this.checked)"> Ocultar sin fecha
+    </label>
     <a class="btn-excel" href="/api/exportar" title="Descargar Excel con todas tus ofertas">⬇ Excel</a>
   </div>
 </header>
@@ -101,6 +114,8 @@ let todas = [];
 let filtro = 'nueva';
 let texto = ''; // lo que se escribe en el buscador
 let orden = 'puntaje';
+let fechaMax = null;        // null = cualquier fecha; si no, máximo de días desde la publicación
+let ocultarSinFecha = false;
 
 // "hace 3 días", "hoy", etc. a partir de una fecha ISO.
 function fechaRelativa(iso) {
@@ -115,12 +130,26 @@ function fechaRelativa(iso) {
 
 // Fecha de publicación de la oferta en el portal (no confundir con "en tu lista").
 // Sin fecha conocida se avisa; si es una estimación (Laborum) se marca "aprox.".
-function textoPublicacion(o) {
-  if (!o.publicada_en) return 'fecha de publicación desconocida';
+// Días enteros (calendario local) desde la publicación; null si no hay fecha.
+function diasPublicada(o) {
+  if (!o.publicada_en) return null;
   const p = o.publicada_en.split('-').map(Number);
   const hoy = new Date();
-  const dias = Math.max(0, Math.round(
+  return Math.max(0, Math.round(
     (new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) - new Date(p[0], p[1] - 1, p[2])) / 86400000));
+}
+
+// Filtro por fecha de publicación. Las ofertas sin fecha se muestran salvo que se
+// pida ocultarlas (nunca se descartan por no tener fecha).
+function pasaFecha(o) {
+  const dias = diasPublicada(o);
+  if (dias === null) return !ocultarSinFecha;
+  return fechaMax === null || dias <= fechaMax;
+}
+
+function textoPublicacion(o) {
+  const dias = diasPublicada(o);
+  if (dias === null) return 'fecha de publicación desconocida';
   let t;
   if (dias === 0) t = 'publicada hoy';
   else if (dias === 1) t = 'publicada ayer';
@@ -225,15 +254,18 @@ function tarjeta(o) {
 }
 
 function render() {
+  // Los filtros de fecha aplican a todo: los conteos de las pestañas también los respetan
+  // (el buscador de texto no afecta los conteos, como antes).
+  const porFecha = todas.filter(pasaFecha);
   // pestañas con conteo
   document.getElementById('tabs').innerHTML = VISTAS.map(e => {
-    const n = todas.filter(e.ok).length;
+    const n = porFecha.filter(e.ok).length;
     return '<div class="tab '+(filtro===e.k?'activo':'')+'" onclick="setFiltro(\\''+e.k+'\\')">'+
       e.etiqueta+' <span class="n">'+n+'</span></div>';
   }).join('');
 
   const vista = VISTAS.find(v => v.k === filtro) || VISTAS[0];
-  let items = todas.filter(vista.ok);
+  let items = porFecha.filter(vista.ok);
   // Filtro de texto del buscador (título, empresa, ubicación, skills, fuente).
   if (texto) {
     items = items.filter(o => {
@@ -252,12 +284,15 @@ function render() {
   else items.sort((a, b) => b.puntaje - a.puntaje);
 
   const contador = document.getElementById('contador');
-  contador.textContent = texto ? items.length + ' resultado(s) para "' + texto + '"' : '';
+  const hayFechaFiltro = fechaMax !== null || ocultarSinFecha;
+  contador.textContent = (texto || hayFechaFiltro)
+    ? items.length + ' resultado(s)' + (texto ? ' para "' + texto + '"' : '')
+    : '';
 
   const lista = document.getElementById('lista');
   if (!items.length) {
-    const msg = texto
-      ? 'Nada coincide con "' + esc(texto) + '" en esta pestaña.'
+    const msg = (texto || hayFechaFiltro)
+      ? 'Nada coincide con los filtros en esta pestaña.'
       : 'No hay ofertas aquí.<br>' + (filtro==='nueva' ? 'Corre <b>npm run buscar</b> en la terminal, o mira la pestaña <b>Otras nuevas</b>.' : '');
     lista.innerHTML = '<div class="vacio">'+msg+'</div>';
     return;
@@ -274,6 +309,8 @@ function setFiltro(k){
   render();
 }
 function setOrden(v){ orden = v; render(); }
+function setFechaMax(v){ fechaMax = (v === '' || v == null) ? null : Number(v); render(); }
+function setSinFecha(v){ ocultarSinFecha = !!v; render(); }
 function setBuscar(v){ texto = (v||'').trim().toLowerCase(); render(); }
 cargar();
 </script>

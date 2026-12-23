@@ -107,6 +107,9 @@ Cada página lo soporta distinto:
   publicación); "1 día" no existe en Laborum, así que 1-3 días piden "menor a 3 días".
 - En el panel cada oferta muestra "publicada hace X días" (o "fecha de publicación
   desconocida") y puedes ordenar por "Publicación más reciente".
+- El panel también filtra por fecha ("Publicadas: hoy / últimos 3, 7, 14 o 30 días"),
+  combinable con las pestañas y el buscador, y los números de las pestañas respetan ese
+  filtro. Las ofertas sin fecha se muestran igual, salvo que marques "Ocultar sin fecha".
 
 ## Tests
 

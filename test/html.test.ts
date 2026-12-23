@@ -86,3 +86,67 @@ describe('panel — fecha de publicación', () => {
     assert.ok(pos('vieja') < pos('sin'), 'la sin fecha va al final');
   });
 });
+
+describe('panel — filtro por fecha de publicación', () => {
+  // Una oferta por cada borde de ventana + una sin fecha. Títulos únicos para ubicarlas en el HTML.
+  const datos = [
+    oferta('hoy', { titulo: 'Hoy', publicada_en: iso(0) }),
+    oferta('d3', { titulo: 'Tres', publicada_en: iso(3) }),
+    oferta('d4', { titulo: 'Cuatro', publicada_en: iso(4) }),
+    oferta('d7', { titulo: 'Siete', publicada_en: iso(7) }),
+    oferta('d8', { titulo: 'Ocho', publicada_en: iso(8) }),
+    oferta('d14', { titulo: 'Catorce', publicada_en: iso(14) }),
+    oferta('d30', { titulo: 'Treinta', publicada_en: iso(30) }),
+    oferta('d31', { titulo: 'Treintaiuno', publicada_en: iso(31) }),
+    oferta('sin', { titulo: 'Sinfecha' }),
+  ];
+  // Devuelve los títulos visibles en la lista tras aplicar el código dado.
+  function visibles(codigo: string): string[] {
+    const { ctx, elementos } = cargarPanel([]);
+    vm.runInContext(`todas = ${JSON.stringify(datos)}; ${codigo}`, ctx);
+    const html: string = elementos['lista'].innerHTML;
+    return datos.map((d) => d.titulo).filter((t) => html.includes('>' + t + '<'));
+  }
+
+  test('por defecto ("cualquier fecha") muestra todo, también las sin fecha', () => {
+    assert.equal(visibles('render();').length, datos.length);
+  });
+
+  test('cada ventana incluye su borde y excluye lo más viejo', () => {
+    assert.deepEqual(visibles("setFechaMax('0');"), ['Hoy', 'Sinfecha']);
+    assert.deepEqual(visibles("setFechaMax('3');"), ['Hoy', 'Tres', 'Sinfecha']);
+    assert.deepEqual(visibles("setFechaMax('7');"), ['Hoy', 'Tres', 'Cuatro', 'Siete', 'Sinfecha']);
+    assert.deepEqual(visibles("setFechaMax('14');"), ['Hoy', 'Tres', 'Cuatro', 'Siete', 'Ocho', 'Catorce', 'Sinfecha']);
+    assert.deepEqual(visibles("setFechaMax('30');"), ['Hoy', 'Tres', 'Cuatro', 'Siete', 'Ocho', 'Catorce', 'Treinta', 'Sinfecha']);
+  });
+
+  test('"Ocultar sin fecha" esconde solo las sin fecha', () => {
+    const r = visibles('setSinFecha(true);');
+    assert.ok(!r.includes('Sinfecha'));
+    assert.equal(r.length, datos.length - 1);
+  });
+
+  test('ventana + ocultar sin fecha se combinan', () => {
+    assert.deepEqual(visibles("setFechaMax('3'); setSinFecha(true);"), ['Hoy', 'Tres']);
+  });
+
+  test('se combina con el buscador de texto', () => {
+    assert.deepEqual(visibles("setFechaMax('7'); setBuscar('tres');"), ['Tres']);
+    assert.deepEqual(visibles("setFechaMax('3'); setBuscar('siete');"), []);
+  });
+
+  test('los contadores de pestañas y de resultados respetan el filtro de fecha', () => {
+    const { ctx, elementos } = cargarPanel([]);
+    vm.runInContext(`todas = ${JSON.stringify(datos)}; setFechaMax('3');`, ctx);
+    assert.match(elementos['tabs'].innerHTML, /✨ Nuevas <span class="n">3<\/span>/);
+    assert.match(elementos['contador'].textContent, /^3 resultado\(s\)/);
+    vm.runInContext("setBuscar('tres');", ctx);
+    assert.equal(elementos['contador'].textContent, '1 resultado(s) para "tres"');
+  });
+
+  test('sin filtros activos el contador queda vacío', () => {
+    const { ctx, elementos } = cargarPanel([]);
+    vm.runInContext(`todas = ${JSON.stringify(datos)}; render();`, ctx);
+    assert.equal(elementos['contador'].textContent, '');
+  });
+});
