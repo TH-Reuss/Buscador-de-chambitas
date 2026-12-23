@@ -171,7 +171,11 @@ anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
   Los tests fijan `process.env.TZ = 'America/Santiago'` para ser deterministas.
 - Trabajo.org: ir directo a `?fresh=N` da 429 (anti-bot); funciona disparando el click
   (por JS, la píldora está oculta) del link `a.results-filter-pill` tras buscar por formulario.
-  Si tras el filtro hay 0 tarjetas o HTTP >= 400, vuelve a los resultados sin filtrar con aviso (`elegirResultados()`).
+  Vuelve a los resultados sin filtrar (con aviso) SOLO si falló el click/navegación, hubo HTTP >= 400
+  o la página vacía no trae el texto "Ahora no hay ofertas de ..." (anti-bot). Con ese texto es un
+  "sin resultados" legítimo (verificado en vivo con `fresh=1`): se devuelve [] y se respeta la ventana
+  (`elegirResultados()`, `paginaSinResultados()`). `completarFechas()` recibe `pedirDetalle`/`esperar`
+  inyectados para probarlo sin red.
 - Trabajo.org, fechas: las tarjetas no traen fecha. Solo para ofertas NO guardadas aún (`buscar.ts`
   pasa el set de ids del perfil), se hace `fetch` del detalle desde la página de resultados, de a una,
   con pausa de 2 s y tope `MAX_DETALLES` (30) por corrida. Ante 429/no-200/anti-bot/timeout se corta

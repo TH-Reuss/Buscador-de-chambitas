@@ -1,9 +1,17 @@
 // Zona fija para que la conversión a día local sea determinista (cada archivo corre en su proceso).
 process.env.TZ = 'America/Santiago';
 
-import { test, describe } from 'node:test';
+import { test, describe, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { fechaDesdeDetalle, detalleBloqueado, elegirResultados, planearDetalles } from '../src/fuentes/trabajoorg';
+import {
+  fechaDesdeDetalle,
+  detalleBloqueado,
+  elegirResultados,
+  paginaSinResultados,
+  planearDetalles,
+  completarFechas,
+  MAX_DETALLES,
+} from '../src/fuentes/trabajoorg';
 import { generarId } from '../src/store';
 
 const ld = (json: string) => `<html><head><script type="application/ld+json">${json}</script></head><body></body></html>`;
@@ -86,20 +94,51 @@ describe('detalleBloqueado() (Trabajo.org)', () => {
   });
 });
 
+describe('paginaSinResultados() (Trabajo.org)', () => {
+  test('reconoce la página real de "sin resultados" (verificado en vivo con fresh=1)', () => {
+    const texto = 'Últimas 24h | × Limpiar filtros | Ahora no hay ofertas de Mainframe. Recíbelas por email en cuanto aparezcan';
+    assert.equal(paginaSinResultados(texto), true);
+  });
+
+  test('una página anti-bot o de error no cuenta como "sin resultados"', () => {
+    assert.equal(paginaSinResultados('Just a moment... Checking your browser'), false);
+    assert.equal(paginaSinResultados(''), false);
+  });
+});
+
 describe('elegirResultados() (fallback del filtro fresh)', () => {
   const a = { url: 'a' } as any;
   const b = { url: 'b' } as any;
+  const okVacia = { aplicado: true, status: 200, textoPagina: 'Ahora no hay ofertas de Mainframe. Recíbelas por email' };
 
   test('con tarjetas filtradas usa las filtradas', () => {
-    assert.deepEqual(elegirResultados([a], [a, b]), { ofertas: [a], fallback: false });
+    assert.deepEqual(elegirResultados([a], [a, b], { aplicado: true, status: 200, textoPagina: '' }), { ofertas: [a], fallback: false });
   });
 
-  test('filtrado vacío (429 o página sin tarjetas) vuelve a las sin filtrar', () => {
-    assert.deepEqual(elegirResultados([], [a, b]), { ofertas: [a, b], fallback: true });
+  test('filtro aplicado y página real de "sin resultados": respeta la ventana (devuelve [])', () => {
+    assert.deepEqual(elegirResultados([], [a, b], okVacia), { ofertas: [], fallback: false });
+  });
+
+  test('el click/navegación falló: vuelve a las sin filtrar', () => {
+    const r = elegirResultados([], [a, b], { aplicado: false });
+    assert.deepEqual([r.ofertas, r.fallback], [[a, b], true]);
+    assert.match(r.motivo!, /no pude aplicarlo/);
+  });
+
+  test('HTTP >= 400: vuelve a las sin filtrar', () => {
+    const r = elegirResultados([], [a, b], { aplicado: true, status: 429, textoPagina: okVacia.textoPagina });
+    assert.deepEqual([r.ofertas, r.fallback], [[a, b], true]);
+    assert.match(r.motivo!, /HTTP 429/);
+  });
+
+  test('página anti-bot / sin señal de "sin resultados": vuelve a las sin filtrar', () => {
+    const r = elegirResultados([], [a, b], { aplicado: true, status: 200, textoPagina: 'Just a moment...' });
+    assert.deepEqual([r.ofertas, r.fallback], [[a, b], true]);
   });
 
   test('ambos vacíos: sin fallback útil', () => {
-    assert.deepEqual(elegirResultados([], []), { ofertas: [], fallback: false });
+    assert.deepEqual(elegirResultados([], [], { aplicado: false }).ofertas, []);
+    assert.equal(elegirResultados([], [], { aplicado: false }).fallback, false);
   });
 });
 
@@ -119,5 +158,113 @@ describe('planearDetalles() (qué ofertas pedir al detalle)', () => {
   test('omite las que ya traen fecha', () => {
     const con = { url: 'u', publicada_en: '2026-12-20' } as any;
     assert.deepEqual(planearDetalles([con, mk(1)], new Set(), 5), [mk(1)]);
+  });
+});
+
+describe('completarFechas() (orquestación del detalle)', () => {
+  const JSONLD = (f: string) => `<script type="application/ld+json">{"@type":"JobPosting","datePosted":"${f}"}</script>`;
+  const mk = (n: number) => ({ fuente: 'trabajoorg', url: `https://cl.trabajo.org/oferta-${n}`, titulo: `T${n}` }) as any;
+
+  function armar(respuestas: Array<{ status: number; html: string } | null | Error>) {
+    const pedidas: string[] = [];
+    const pausas: number[] = [];
+    let i = 0;
+    return {
+      pedidas,
+      pausas,
+      deps: {
+        pedirDetalle: async (url: string) => {
+          pedidas.push(url);
+          const r = respuestas[i++];
+          if (r instanceof Error) throw r;
+          return r ?? null;
+        },
+        esperar: async (ms: number) => {
+          pausas.push(ms);
+        },
+      },
+    };
+  }
+
+  test('escribe la fecha en cada oferta y pausa entre pedidos (no antes del primero)', async () => {
+    const ofertas = [mk(1), mk(2), mk(3)];
+    const { deps, pausas } = armar([
+      { status: 200, html: JSONLD('2026-12-20') },
+      { status: 200, html: JSONLD('2026-12-19') },
+      { status: 200, html: JSONLD('2026-12-18') },
+    ]);
+    await completarFechas(ofertas, new Set(), deps);
+    assert.deepEqual(ofertas.map((o) => o.publicada_en), ['2026-12-20', '2026-12-19', '2026-12-18']);
+    assert.equal(pausas.length, 2);
+  });
+
+  test('no pide las ofertas ya conocidas ni las que ya traen fecha', async () => {
+    const ofertas = [mk(1), mk(2), { ...mk(3), publicada_en: '2026-12-01' }];
+    const { deps, pedidas } = armar([{ status: 200, html: JSONLD('2026-12-20') }]);
+    await completarFechas(ofertas, new Set([generarId('trabajoorg', mk(1).url)]), deps);
+    assert.deepEqual(pedidas, [mk(2).url]);
+    assert.equal(ofertas[0].publicada_en, undefined);
+    assert.equal(ofertas[2].publicada_en, '2026-12-01');
+  });
+
+  const casosCorte: Array<[string, any]> = [
+    ['HTTP 429', { status: 429, html: '' }],
+    ['HTTP 500', { status: 500, html: '' }],
+    ['página anti-bot con 200', { status: 200, html: '<html>Just a moment...</html>' }],
+    ['timeout / fallo (null)', null],
+    ['excepción', new Error('boom')],
+  ];
+  for (const [nombre, falla] of casosCorte) {
+    test(`corta al primer bloqueo (${nombre}); lo anterior queda y las oferta sin fecha se mantienen`, async () => {
+      const ofertas = [mk(1), mk(2), mk(3), mk(4)];
+      const { deps, pedidas } = armar([{ status: 200, html: JSONLD('2026-12-20') }, falla, { status: 200, html: JSONLD('2026-12-18') }]);
+      const warn = mock.method(console, 'warn', () => {});
+      try {
+        await completarFechas(ofertas, new Set(), deps);
+      } finally {
+        warn.mock.restore();
+      }
+      assert.equal(pedidas.length, 2, 'no sigue pidiendo después del bloqueo');
+      assert.equal(ofertas[0].publicada_en, '2026-12-20');
+      assert.deepEqual(ofertas.slice(1).map((o) => o.publicada_en), [undefined, undefined, undefined]);
+      assert.equal(ofertas.length, 4);
+      assert.ok(warn.mock.callCount() >= 1, 'avisa del corte');
+    });
+  }
+
+  test('detalle sin JSON-LD: la oferta queda sin fecha y sigue con las demás', async () => {
+    const ofertas = [mk(1), mk(2)];
+    const { deps, pedidas } = armar([
+      { status: 200, html: '<html><body>sin ld+json</body></html>' },
+      { status: 200, html: JSONLD('2026-12-17') },
+    ]);
+    await completarFechas(ofertas, new Set(), deps);
+    assert.equal(pedidas.length, 2);
+    assert.deepEqual(ofertas.map((o) => o.publicada_en), [undefined, '2026-12-17']);
+  });
+
+  test('tope MAX_DETALLES: avisa y las que sobran quedan sin fecha (pero se mantienen)', async () => {
+    const total = MAX_DETALLES + 3;
+    const ofertas = Array.from({ length: total }, (_, i) => mk(i + 1));
+    const { deps, pedidas } = armar(Array.from({ length: total }, () => ({ status: 200, html: JSONLD('2026-12-20') })));
+    const warn = mock.method(console, 'warn', () => {});
+    const log = mock.method(console, 'log', () => {});
+    try {
+      await completarFechas(ofertas, new Set(), deps);
+    } finally {
+      warn.mock.restore();
+      log.mock.restore();
+    }
+    assert.equal(pedidas.length, MAX_DETALLES);
+    assert.equal(ofertas.filter((o) => o.publicada_en).length, MAX_DETALLES);
+    assert.equal(ofertas.length, total);
+    assert.equal(ofertas[total - 1].publicada_en, undefined);
+    assert.ok(warn.mock.calls.some((c) => /tope de 30/.test(String(c.arguments[0])) && /3 ofertas/.test(String(c.arguments[0]))));
+  });
+
+  test('sin pendientes no pide nada', async () => {
+    const { deps, pedidas } = armar([]);
+    await completarFechas([{ ...mk(1), publicada_en: '2026-12-01' }], new Set(), deps);
+    assert.equal(pedidas.length, 0);
   });
 });

@@ -81,12 +81,36 @@ export function detalleBloqueado(status: number, html: string): boolean {
   return /captcha|just a moment|cf-challenge|access denied|unusual traffic|are you a robot/i.test(html);
 }
 
-// Fallback del filtro `fresh` (R3-001): si tras aplicarlo no hay tarjetas (429, página
-// anti-bot, error de render o filtro realmente vacío), usamos los resultados sin filtrar;
-// el filtro local por fecha recorta después. Nunca se queda en silencio con 0 ofertas.
-export function elegirResultados<T>(filtradas: T[], sinFiltrar: T[]): { ofertas: T[]; fallback: boolean } {
+// Verificado en vivo (fresh=1 con una palabra que tiene ofertas pero ninguna de las últimas
+// 24 h): responde 200, sin `.job-item`, con "Ahora no hay ofertas de <q>. Recíbelas por email...".
+// Ese texto es la señal de un "sin resultados" legítimo; una página anti-bot no lo trae.
+export function paginaSinResultados(texto: string): boolean {
+  return /ahora no hay ofertas de/i.test(texto ?? '');
+}
+
+// Cómo terminó el intento de aplicar el filtro `fresh`.
+export interface EstadoFiltro {
+  aplicado: boolean; // false = falló el click o la navegación
+  status?: number;
+  textoPagina?: string; // texto visible de la página filtrada
+}
+
+// Decide qué resultados usar tras intentar el filtro `fresh`. Se vuelve a los sin filtrar
+// SOLO si el filtro falló (click/navegación), hubo HTTP >= 400 o la página filtrada vacía no
+// es un "sin resultados" real (p. ej. anti-bot/captcha). Si la página dice que no hay ofertas,
+// el resultado vacío es legítimo (ventana corta) y se respeta: nunca se mezclan ofertas viejas.
+export function elegirResultados<T>(
+  filtradas: T[],
+  sinFiltrar: T[],
+  estado: EstadoFiltro
+): { ofertas: T[]; fallback: boolean; motivo?: string } {
   if (filtradas.length > 0) return { ofertas: filtradas, fallback: false };
-  return { ofertas: sinFiltrar, fallback: sinFiltrar.length > 0 };
+  let motivo: string | undefined;
+  if (!estado.aplicado) motivo = 'no pude aplicarlo';
+  else if ((estado.status ?? 200) >= 400) motivo = `el sitio respondió HTTP ${estado.status}`;
+  else if (!paginaSinResultados(estado.textoPagina ?? '')) motivo = 'no trajo ofertas ni el aviso de "sin resultados"';
+  if (!motivo) return { ofertas: [], fallback: false };
+  return { ofertas: sinFiltrar, fallback: sinFiltrar.length > 0, motivo };
 }
 
 // Ofertas a las que vale la pena pedirles el detalle: sin fecha y aún no guardadas
@@ -134,14 +158,23 @@ function leerTarjetas(page: Page): Promise<OfertaCruda[]> {
   });
 }
 
+// Dependencias de completarFechas (inyectables para probar sin red ni esperas reales).
+export interface DepsDetalle {
+  // null = el pedido falló o venció (timeout).
+  pedirDetalle(url: string): Promise<{ status: number; html: string } | null>;
+  esperar(ms: number): Promise<void>;
+}
+
 // Pide el detalle de una oferta con `fetch` desde la página abierta (mismas cookies).
-async function pedirDetalle(page: Page, url: string): Promise<{ status: number; html: string }> {
+function pedirDetalleEnPagina(page: Page, url: string): Promise<{ status: number; html: string } | null> {
   return page.evaluate(async (u) => {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 15000);
     try {
       const r = await fetch(u, { credentials: 'include', signal: ctl.signal });
       return { status: r.status, html: r.status === 200 ? await r.text() : '' };
+    } catch {
+      return null;
     } finally {
       clearTimeout(t);
     }
@@ -150,7 +183,7 @@ async function pedirDetalle(page: Page, url: string): Promise<{ status: number; 
 
 // Completa `publicada_en` leyendo el detalle de las ofertas nuevas. Se detiene al primer
 // bloqueo o error; las que queden sin fecha se mantienen (nunca se descartan por eso).
-async function completarFechas(page: Page, ofertas: OfertaCruda[], conocidas: Set<string>): Promise<void> {
+export async function completarFechas(ofertas: OfertaCruda[], conocidas: Set<string>, deps: DepsDetalle): Promise<void> {
   const nuevas = planearDetalles(ofertas, conocidas, Infinity).length;
   const pendientes = planearDetalles(ofertas, conocidas);
   if (pendientes.length === 0) return;
@@ -158,18 +191,20 @@ async function completarFechas(page: Page, ofertas: OfertaCruda[], conocidas: Se
   if (nuevas > pendientes.length) {
     console.warn(`   ⚠ Trabajo.org: ${nuevas - pendientes.length} ofertas nuevas quedan sin fecha (tope de ${MAX_DETALLES} por corrida).`);
   }
-  // fetch necesita estar en el origen del sitio para compartir cookies.
-  if (!page.url().startsWith(BASE)) await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
   let leidas = 0;
   for (const [i, o] of pendientes.entries()) {
-    if (i > 0) await page.waitForTimeout(PAUSA_DETALLE_MS);
+    if (i > 0) await deps.esperar(PAUSA_DETALLE_MS);
     try {
-      const { status, html } = await pedirDetalle(page, o.url);
-      if (detalleBloqueado(status, html)) {
-        console.warn(`   ⚠ Trabajo.org: el sitio frenó los pedidos (HTTP ${status}); dejo de leer fechas. Quedaron ${pendientes.length - i} ofertas sin fecha.`);
+      const r = await deps.pedirDetalle(o.url);
+      if (!r) {
+        console.warn(`   ⚠ Trabajo.org: un detalle no respondió; dejo de leer fechas. Quedaron ${pendientes.length - i} ofertas sin fecha.`);
         return;
       }
-      const fecha = fechaDesdeDetalle(html);
+      if (detalleBloqueado(r.status, r.html)) {
+        console.warn(`   ⚠ Trabajo.org: el sitio frenó los pedidos (HTTP ${r.status}); dejo de leer fechas. Quedaron ${pendientes.length - i} ofertas sin fecha.`);
+        return;
+      }
+      const fecha = fechaDesdeDetalle(r.html);
       if (fecha) {
         o.publicada_en = fecha;
         leidas++;
@@ -205,7 +240,7 @@ export async function scrapeTrabajoOrg(
           // Si el filtro falla (click/navegación, 429, página sin tarjetas) se usa lo sin filtrar.
           if (fresh) {
             let filtradas: OfertaCruda[] = [];
-            let motivo = 'no trajo ofertas';
+            const estado: EstadoFiltro = { aplicado: false };
             try {
               const [resp] = await Promise.all([
                 page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 15000 }),
@@ -214,17 +249,18 @@ export async function scrapeTrabajoOrg(
                   .first()
                   .evaluate((a) => (a as HTMLElement).click(), undefined, { timeout: 5000 }),
               ]);
-              const status = resp?.status() ?? 200;
-              if (status >= 400) motivo = `el sitio respondió HTTP ${status}`;
-              else {
+              estado.aplicado = true;
+              estado.status = resp?.status() ?? 200;
+              if (estado.status < 400) {
                 await page.waitForSelector('.job-item', { timeout: 12000 }).catch(() => {});
                 filtradas = await leerTarjetas(page);
+                if (filtradas.length === 0) estado.textoPagina = await page.locator('body').innerText().catch(() => '');
               }
             } catch {
-              motivo = 'no pude aplicarlo';
+              estado.aplicado = false;
             }
-            const r = elegirResultados(filtradas, ofertas);
-            if (r.fallback) console.warn(`   ⚠ Trabajo.org: el filtro de fecha ${motivo} en "${q}"; uso los resultados sin filtrar.`);
+            const r = elegirResultados(filtradas, ofertas, estado);
+            if (r.fallback) console.warn(`   ⚠ Trabajo.org: el filtro de fecha ${r.motivo} en "${q}"; uso los resultados sin filtrar.`);
             ofertas = r.ofertas;
           }
           for (const o of ofertas) porUrl.set(o.url, o);
@@ -232,9 +268,16 @@ export async function scrapeTrabajoOrg(
           console.warn(`   ⚠ Trabajo.org falló con "${q}": ${e.message}`);
         }
       }
-      await completarFechas(page, [...porUrl.values()], conocidas).catch((e) =>
-        console.warn(`   ⚠ Trabajo.org: no pude leer las fechas: ${e.message}`)
-      );
+      try {
+        // fetch necesita estar en el origen del sitio para compartir cookies.
+        if (!page.url().startsWith(BASE)) await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await completarFechas([...porUrl.values()], conocidas, {
+          pedirDetalle: (url) => pedirDetalleEnPagina(page, url),
+          esperar: (ms) => page.waitForTimeout(ms),
+        });
+      } catch (e: any) {
+        console.warn(`   ⚠ Trabajo.org: no pude leer las fechas: ${e.message}`);
+      }
     });
   } catch (e: any) {
     console.warn(`   ⚠ Trabajo.org no pudo abrir el navegador: ${e.message}`);
