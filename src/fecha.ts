@@ -93,6 +93,19 @@ export function parseFecha(texto?: string | null, ahora: Date = new Date()): str
   return parseFechaISO(texto) ?? parseFechaDMY(texto) ?? parseFechaRelativa(texto, ahora);
 }
 
+// Mapea el texto de fecha de una tarjeta a los campos de OfertaCruda.
+// `aproximada` marca la fecha como estimación (Laborum); solo se marca si hay fecha.
+// Sin fecha interpretable devuelve {} (la oferta queda con fecha desconocida).
+export function fechaOferta(
+  texto?: string | null,
+  aproximada = false,
+  ahora: Date = new Date()
+): { publicada_en?: string; fecha_aproximada?: boolean } {
+  const publicada_en = parseFecha(texto, ahora);
+  if (!publicada_en) return {};
+  return aproximada ? { publicada_en, fecha_aproximada: true } : { publicada_en };
+}
+
 // Días calendario transcurridos desde la fecha ISO hasta `ahora` (mínimo 0).
 export function diasDesde(iso: string, ahora: Date = new Date()): number {
   const [a, m, d] = iso.split('-').map(Number);

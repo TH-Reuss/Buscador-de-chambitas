@@ -44,3 +44,9 @@ export function diasArg(argv: string[] = process.argv.slice(2)): number | undefi
   }
   return undefined;
 }
+
+// Días máximos efectivos: --dias de la línea de comandos manda sobre dias_maximos del perfil.
+// undefined = sin filtro por fecha.
+export function resolverDias(cli?: number, perfil?: number): number | undefined {
+  return cli ?? perfil;
+}

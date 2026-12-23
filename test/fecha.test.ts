@@ -1,6 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  fechaOferta,
   parseFechaRelativa,
   parseFechaISO,
   fechaDesdeUnix,
@@ -140,5 +141,34 @@ describe('elegirTramo()', () => {
 
   test('sin días, no hay tramo', () => {
     assert.equal(elegirTramo(undefined, tramos), undefined);
+  });
+});
+
+describe('fechaOferta() — mapeo texto → publicada_en / fecha_aproximada', () => {
+  test('Computrabajo: "Hace  2  días", "Ayer" y "Más de 30 días"', () => {
+    assert.deepEqual(fechaOferta('Hace  2  días', false, AHORA), { publicada_en: '2026-12-21' });
+    assert.deepEqual(fechaOferta('Ayer', false, AHORA), { publicada_en: '2026-12-22' });
+    assert.deepEqual(fechaOferta('Más de 30 días', false, AHORA), { publicada_en: '2026-11-22' });
+  });
+
+  test('beBee: datetime ISO', () => {
+    assert.deepEqual(fechaOferta('2026-12-20', false, AHORA), { publicada_en: '2026-12-20' });
+  });
+
+  test('Trabajando: "Publicada hoy" y "Hace 3 días"', () => {
+    assert.deepEqual(fechaOferta('Publicada hoy', false, AHORA), { publicada_en: '2026-12-23' });
+    assert.deepEqual(fechaOferta('Hace 3 días', false, AHORA), { publicada_en: '2026-12-20' });
+  });
+
+  test('Laborum: la fecha es aproximada ("más de 15 días" = 16 días)', () => {
+    assert.deepEqual(fechaOferta('Actualizado hace más de 15 días', true, AHORA), {
+      publicada_en: '2026-12-07',
+      fecha_aproximada: true,
+    });
+  });
+
+  test('texto vacío o desconocido: sin fecha ni marca de aproximada', () => {
+    assert.deepEqual(fechaOferta('', true, AHORA), {});
+    assert.deepEqual(fechaOferta('algo raro', false, AHORA), {});
   });
 });

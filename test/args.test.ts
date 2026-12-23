@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { diasArg, perfilArg } from '../src/args';
+import { diasArg, perfilArg, resolverDias } from '../src/args';
 
 describe('diasArg()', () => {
   test('sin --dias devuelve undefined', () => {
@@ -27,5 +27,20 @@ describe('diasArg()', () => {
 describe('perfilArg()', () => {
   test('sigue funcionando junto a --dias', () => {
     assert.equal(perfilArg(['--dias', '7', '--perfil', 'QA']), 'qa');
+  });
+});
+
+describe('resolverDias()', () => {
+  test('solo --dias (CLI)', () => {
+    assert.equal(resolverDias(7, undefined), 7);
+  });
+  test('solo dias_maximos del perfil', () => {
+    assert.equal(resolverDias(undefined, 14), 14);
+  });
+  test('con ambos manda --dias de la CLI', () => {
+    assert.equal(resolverDias(3, 14), 3);
+  });
+  test('sin ninguno no hay filtro (undefined)', () => {
+    assert.equal(resolverDias(undefined, undefined), undefined);
   });
 });

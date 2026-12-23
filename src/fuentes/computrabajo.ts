@@ -1,6 +1,6 @@
 import { Page } from 'playwright';
 import { OfertaCruda } from '../tipos';
-import { parseFechaRelativa } from '../fecha';
+import { fechaOferta } from '../fecha';
 import { paramComputrabajo } from './filtrofecha';
 import { conNavegador } from './navegador';
 
@@ -26,6 +26,16 @@ function slug(q: string): string {
   return q.trim().toLowerCase().replace(/\s+/g, '-');
 }
 
+// URL del listado (pagina 1 = sin parámetro de página).
+// pubdate = publicadas en los últimos 1|3|7|15|30 días (ver filtrofecha.ts).
+export function urlListado(query: string, pagina: number, dias?: number): string {
+  const params: string[] = [];
+  if (pagina > 1) params.push(`p=${pagina}`);
+  const pubdate = paramComputrabajo(dias);
+  if (pubdate) params.push(`pubdate=${pubdate}`);
+  return `${BASE}/trabajo-de-${encodeURIComponent(slug(query))}` + (params.length ? `?${params.join('&')}` : '');
+}
+
 // Lee UNA página del listado (pagina 1 = sin parámetro).
 async function leerPagina(
   page: Page,
@@ -33,13 +43,7 @@ async function leerPagina(
   pagina: number,
   dias?: number
 ): Promise<OfertaCruda[]> {
-  // pubdate = publicadas en los últimos 1|3|7|15|30 días (ver filtrofecha.ts).
-  const params: string[] = [];
-  if (pagina > 1) params.push(`p=${pagina}`);
-  const pubdate = paramComputrabajo(dias);
-  if (pubdate) params.push(`pubdate=${pubdate}`);
-  const url =
-    `${BASE}/trabajo-de-${encodeURIComponent(slug(query))}` + (params.length ? `?${params.join('&')}` : '');
+  const url = urlListado(query, pagina, dias);
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
   // Cada oferta es un artículo con clase que empieza con "box_offer".
   await page.waitForSelector('article.box_offer', { timeout: 12000 }).catch(() => {});
@@ -92,7 +96,7 @@ async function leerPagina(
       };
     });
   }, HOST_OFERTA);
-  return crudas.map(({ fechaTexto, ...o }) => ({ ...o, publicada_en: parseFechaRelativa(fechaTexto) }));
+  return crudas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto) }));
 }
 
 export async function scrapeComputrabajo(busquedas: string[], dias?: number): Promise<OfertaCruda[]> {

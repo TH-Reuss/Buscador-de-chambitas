@@ -1,5 +1,5 @@
 import { OfertaCruda } from '../tipos';
-import { parseFechaRelativa } from '../fecha';
+import { fechaOferta } from '../fecha';
 import { conNavegador } from './navegador';
 
 // Trabajando.com Chile. No tiene API pública y las ofertas se renderizan con
@@ -43,7 +43,7 @@ async function buscarQuery(query: string): Promise<OfertaCruda[]> {
         };
       });
     }, BASE);
-    return crudas.map(({ fechaTexto, ...o }) => ({ ...o, publicada_en: parseFechaRelativa(fechaTexto) }));
+    return crudas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto) }));
   });
 }
 

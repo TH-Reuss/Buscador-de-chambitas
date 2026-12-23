@@ -20,6 +20,12 @@ function decodificar(texto: string): string {
     .replace(/&nbsp;/g, ' ');
 }
 
+// La fecha de la tarjeta: el texto del <time> puede venir vacío, pero el atributo
+// datetime ("2026-12-21") trae la fecha de publicación.
+export function fechaDeTarjeta(html: string): string | undefined {
+  return parseFechaISO(html.match(/<time[^>]*datetime="([^"]+)"/)?.[1]);
+}
+
 function extraer(html: string, regex: RegExp): string {
   const m = html.match(regex);
   return m ? decodificar(m[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()) : '';
@@ -75,8 +81,7 @@ async function buscarPagina(
       salario: '',
       descripcion: titulo,
       tags: [],
-      // El texto del <time> puede venir vacío; la fecha está en el atributo datetime.
-      publicada_en: parseFechaISO(t.match(/<time[^>]*datetime="([^"]+)"/)?.[1]),
+      publicada_en: fechaDeTarjeta(t),
     });
   }
   return ofertas;

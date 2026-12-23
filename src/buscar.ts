@@ -1,5 +1,5 @@
 import { cargarPerfil } from './perfil';
-import { perfilArg, diasArg } from './args';
+import { perfilArg, diasArg, resolverDias } from './args';
 import { puntuar, aOfertaGuardable } from './match';
 import { agregarNuevas } from './store';
 import { OfertaCruda, Oferta } from './tipos';
@@ -16,7 +16,7 @@ async function main() {
   const nombrePerfil = perfilArg();
   const perfil = cargarPerfil(nombrePerfil);
   // --dias en la línea de comandos manda sobre dias_maximos del perfil.
-  const dias = diasArg() ?? perfil.dias_maximos;
+  const dias = resolverDias(diasArg(), perfil.dias_maximos);
   if (dias) perfil.dias_maximos = dias;
   console.log(`\n🔎 Buscando chambas para ${perfil.nombre}`);
   if (nombrePerfil) console.log(`   Perfil: ${nombrePerfil} (data/ofertas.${nombrePerfil}.json)`);

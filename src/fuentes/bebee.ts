@@ -1,5 +1,5 @@
 import { OfertaCruda } from '../tipos';
-import { parseFechaISO } from '../fecha';
+import { fechaOferta } from '../fecha';
 import { paramBeBee } from './filtrofecha';
 import { conNavegador } from './navegador';
 import { Page } from 'playwright';
@@ -107,7 +107,7 @@ async function leerPagina(
     }
     return ofertas;
   }, BASE);
-  return crudas.map(({ fechaTexto, ...o }) => ({ ...o, publicada_en: parseFechaISO(fechaTexto) }));
+  return crudas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto) }));
 }
 
 export async function scrapeBeBee(busquedas: string[], dias?: number): Promise<OfertaCruda[]> {

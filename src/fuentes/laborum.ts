@@ -1,5 +1,5 @@
 import { OfertaCruda } from '../tipos';
-import { parseFechaRelativa } from '../fecha';
+import { fechaOferta } from '../fecha';
 import { conNavegador } from './navegador';
 import { Page } from 'playwright';
 
@@ -113,10 +113,7 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
   const tarjetas = crudas
     .map((c: { href: string; lineas: string[] }) => parsearTarjeta(c.lineas, c.href, BASE))
     .filter((o): o is OfertaCruda & { fechaTexto: string } => !!o);
-  return tarjetas.map(({ fechaTexto, ...o }) => {
-    const publicada_en = parseFechaRelativa(fechaTexto);
-    return publicada_en ? { ...o, publicada_en, fecha_aproximada: true } : o;
-  });
+  return tarjetas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto, true) }));
 }
 
 // Laborum no tiene filtro por fecha en la URL: `dias` solo se acepta por uniformidad
