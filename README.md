@@ -48,6 +48,8 @@ Edita **`profile.yaml`** (no necesitas tocar código):
 - `evitar`: palabras que descartan una oferta automáticamente.
 - `puntaje_minimo`: cuántas skills debe tener al menos para guardarla.
 - `fuentes`: prende/apaga cada página (`true`/`false`).
+- `dias_maximos` (opcional): solo ofertas publicadas hace N días o menos. Si no
+  lo pones, no se filtra por fecha. Ver [Filtrar por fecha](#filtrar-por-fecha-de-publicación).
 
 ## Fuentes
 
@@ -66,14 +68,48 @@ Edita **`profile.yaml`** (no necesitas tocar código):
 > puerta pública y habría que usar tu cuenta real, que esas plataformas banean si
 > detectan automatización. Si un portal solo funciona con login, no se usa.
 
+## Filtrar por fecha de publicación
+
+Para no revisar ofertas viejas, define `dias_maximos: 14` en `profile.yaml` o usa
+`--dias` en una corrida (la opción de la línea de comandos manda sobre el perfil):
+
+```powershell
+npm run buscar -- --dias 7
+```
+
+Cada página lo soporta distinto:
+
+| Página         | Filtro en la búsqueda (URL)             | Fecha de cada oferta                  |
+|----------------|-----------------------------------------|---------------------------------------|
+| GetOnBoard     | no                                      | sí (exacta)                           |
+| LinkedIn       | sí (1, 7 o 30 días)                     | sí (exacta)                           |
+| Computrabajo   | sí (1, 3, 7, 15 o 30 días)              | sí (texto relativo, "Hace 2 días")    |
+| beBee          | sí (1, 3, 7, 14 o 30 días)              | sí (exacta)                           |
+| Trabajando.com | no                                      | sí (texto relativo)                   |
+| Trabajo.org    | sí (1, 3 o 7 días)                      | no                                    |
+| Laborum        | no                                      | aproximada (ver abajo)                |
+| ChileTrabajos  | no                                      | no                                    |
+
+- Donde el portal solo ofrece tramos fijos se pide el tramo **más chico que cubra**
+  tus días (con `--dias 5` en LinkedIn se pide 7). Si pides más que el tramo mayor,
+  no se agrega filtro a la URL.
+- Además, cuando la oferta trae fecha, se descarta localmente si es más antigua que
+  el límite (así el filtro es exacto aunque el portal use tramos).
+- **Las ofertas sin fecha conocida nunca se descartan por fecha.**
+- **Laborum** solo muestra "Actualizado hace N días", que no es la fecha de
+  publicación: se usa como fecha **aproximada** (el panel la marca "aprox."). "Más de
+  N días" se toma como N+1 días.
+- En el panel cada oferta muestra "publicada hace X días" (o "fecha de publicación
+  desconocida") y puedes ordenar por "Publicación más reciente".
+
 ## Tests
 
 ```powershell
 npm test
 ```
 
-Cubren lo que no depende de internet: el filtrado y puntaje (`match.ts`) y el
-guardado/deduplicación (`store.ts`). No tocan tu lista real — usan un perfil
+Cubren lo que no depende de internet: el filtrado y puntaje (`match.ts`), el
+guardado/deduplicación (`store.ts`), el parser de fechas (`fecha.ts`) y el panel. No tocan tu lista real — usan un perfil
 `__test` aparte. Corren solos en cada push con GitHub Actions.
 
 ## Perfiles múltiples (opcional, tipo "por usuario")
@@ -106,6 +142,7 @@ npm run buscar   # busca ofertas nuevas (perfil por defecto)
 npm run panel    # abre el panel para revisarlas
 
 npm run buscar -- --perfil <nombre>   # usa profile.<nombre>.yaml
+npm run buscar -- --dias 7            # solo ofertas de los últimos 7 días
 npm run panel  -- --perfil <nombre>   # revisa esa lista aparte
 ```
 

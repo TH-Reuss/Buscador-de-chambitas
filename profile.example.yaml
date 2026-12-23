@@ -41,6 +41,9 @@ preferencias:
     - Hualpen
     - Coronel
 puntaje_minimo: 1
+# Opcional: solo ofertas publicadas hace N días o menos. Sin esta línea no se filtra
+# por fecha. También se puede usar por corrida:  npm run buscar -- --dias 14
+# dias_maximos: 14
 fuentes:
   getonboard: true
   chiletrabajos: true

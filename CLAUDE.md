@@ -74,9 +74,14 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
   descarta nada al buscar y la lista principal queda revisable. Hay un selector de
   orden (mejor calce / más recientes / título / empresa); en Postuladas "más
   recientes" usa `actualizada_en` (cuándo postuló), en el resto `encontrada_en`.
-- `perfil.ts` — carga y valida `profile.yaml`.
+- `perfil.ts` — carga y valida `profile.yaml`. `dias_maximos` es opcional (entero
+  positivo; si es inválido se ignora con aviso).
+- `fecha.ts` — funciones puras de fechas (con "ahora" inyectable para tests): parsea
+  texto relativo en español ("Hace 2 días", "Ayer", "Publicada hoy", "Actualizado hace
+  más de 15 días" = N+1 días), ISO, unix y dd-mm-yyyy; `diasDesde()` y `elegirTramo()`.
+  Fechas como texto ISO `YYYY-MM-DD` en hora local.
 - `match.ts` — el filtrado/scoring por palabras clave (sin IA). 3 filtros: `evitar`,
-  `solo_remoto`, `puntaje_minimo`. En título las skills valen 2, en cuerpo 1.
+  `solo_remoto`, `puntaje_minimo`, más el filtro de fecha (`dias_maximos`, ver abajo). En título las skills valen 2, en cuerpo 1.
   Las `skills` del perfil incluyen a propósito palabras de ROL (Desarrollador,
   Full Stack, Backend, Programador...), no solo tecnologías: muchos portales
   (Laborum, Computrabajo) muestran un resumen corto sin stack, y un aviso perfecto
@@ -97,6 +102,7 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
   agrega aunque venga de otra fuente (la misma chamba en GetOnBoard y Trabajando
   se guarda una sola vez). Es dedupe hacia adelante: no borra lo ya guardado.
 - `tipos.ts` — tipos compartidos.
+
 - `fuentes/` — un scraper por página:
   - `getonboard.ts` — API pública JSON gratis. La más confiable.
   - `computrabajo.ts` — Playwright (selector `article.box_offer`). **Pagina** con `?p=2,3...`
@@ -140,6 +146,28 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
     Las descripciones vienen "peladas" (solo título), por eso muchas se filtran.
   - `navegador.ts` — helper que abre Edge/Chrome instalado.
 
+### Filtro por fecha de publicación
+
+`dias_maximos` (perfil) o `--dias N` (CLI, manda sobre el perfil; `diasArg()` en
+`args.ts`) → `buscar.ts` lo pasa a cada scraper (`dias?: number`) y lo deja en
+`perfil.dias_maximos` para `match.ts`. Sin ninguno, el comportamiento es idéntico al
+anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
+- Filtro local (`match.ts`): descarta solo ofertas CON `publicada_en` más vieja que el
+  límite; **las sin fecha nunca se descartan**.
+- Filtro por URL (`fuentes/filtrofecha.ts`): regla de tramos = el tramo MÁS CHICO >= N;
+  si N supera el mayor tramo, sin filtro en la URL. LinkedIn `f_TPR=r86400|r604800|r2592000`,
+  Computrabajo `pubdate=1|3|7|15|30`, beBee `postedWithin=24h|3d|7d|14d|30d`,
+  Trabajo.org `fresh=1|3|7`.
+- Fecha por fuente: GetOnBoard `published_at` (unix); LinkedIn y beBee `time[datetime]`
+  (el texto puede venir vacío); Computrabajo texto relativo en `p.fs13.fc_aux`;
+  Trabajando `.date` dentro de `.result-box-container`; Trabajo.org no tiene fecha;
+  Laborum "Actualizado hace N días" = fecha APROXIMADA (`fecha_aproximada: true`).
+- Trabajo.org: ir directo a `?fresh=N` da 429 (anti-bot); funciona disparando el click
+  (por JS, la píldora está oculta) del link `a.results-filter-pill` tras buscar por formulario.
+- El HTML crudo puede traer espacios dobles ("Hace  2  días"): el parser normaliza.
+- En los scrapers con navegador, el texto de fecha se lee dentro de `$$eval` y se
+  interpreta fuera (el código del navegador no puede importar `fecha.ts`).
+
 ## Estados de una oferta
 
 `nueva` → `guardada` / `postulada` / `descartada`. Nunca se borran del archivo; solo
@@ -170,3 +198,4 @@ Stack: Node + TypeScript + ts-node + Playwright + js-yaml. ~26 paquetes npm.
 - Agendar `npm run buscar` con el Programador de tareas de Windows.
 - Respaldo automático de `data/ofertas.json`.
 - Arreglar el `empresa` duplicado de Computrabajo.
+- Laborum: fecha real de publicación vía su API interna `POST /api/avisos/searchV2` (hoy se usa la fecha aproximada de "Actualizado hace N días").
