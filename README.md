@@ -96,8 +96,10 @@ Cada página lo soporta distinto:
 - Además, cuando la oferta trae fecha, se descarta localmente si es más antigua que
   el límite (así el filtro es exacto aunque el portal use tramos).
 - **Las ofertas sin fecha conocida nunca se descartan por fecha.**
-- **Laborum** solo muestra "Actualizado hace N días", que no es la fecha de
-  publicación: se usa como fecha **aproximada** (el panel la marca "aprox."). "Más de
+- **Laborum** sin filtro solo muestra "Actualizado hace N días", que no es la fecha de
+  publicación: se usa como fecha **aproximada** (el panel la marca "aprox."). Con el
+  filtro de fecha en la URL las tarjetas dicen "Publicado hace N días": esa sí es la fecha
+  real y no se marca como aproximada. "Más de
   N días" se toma como N+1 días. El filtro de la URL sí es del portal (por fecha de
   publicación); "1 día" no existe en Laborum, así que 1-3 días piden "menor a 3 días".
 - En el panel cada oferta muestra "publicada hace X días" (o "fecha de publicación

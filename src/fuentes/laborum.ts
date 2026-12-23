@@ -31,6 +31,12 @@ export function esLineaFecha(texto: string): boolean {
   return /^(actualizad[oa]|publicad[oa])\s+(hace|hoy|ayer)\b/i.test(texto.trim());
 }
 
+// "Actualizado ..." es la última edición del aviso (aproximada); "Publicado/Publicada ..."
+// (que aparece con el filtro de fecha en la URL) es la fecha real de publicación.
+export function esFechaAproximada(texto: string): boolean {
+  return /^actualizad[oa]\b/i.test(texto.trim());
+}
+
 // Interpreta las líneas de texto de una tarjeta. Devuelve undefined si no queda nada útil.
 export function parsearTarjeta(
   todas: string[],
@@ -124,7 +130,7 @@ async function leerPagina(page: Page, query: string, pagina: number, dias?: numb
   const tarjetas = crudas
     .map((c: { href: string; lineas: string[] }) => parsearTarjeta(c.lineas, c.href, BASE))
     .filter((o): o is OfertaCruda & { fechaTexto: string } => !!o);
-  return tarjetas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto, true) }));
+  return tarjetas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto, esFechaAproximada(fechaTexto)) }));
 }
 
 // `dias` activa el filtro de fecha de la URL (tramo más chico que cubra N); el recorte

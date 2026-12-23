@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { esLineaFecha, parsearTarjeta, urlListado } from '../src/fuentes/laborum';
+import { esLineaFecha, esFechaAproximada, parsearTarjeta, urlListado } from '../src/fuentes/laborum';
 
 describe('esLineaFecha() (Laborum)', () => {
   test('reconoce las variantes de "actualizado/publicado"', () => {
@@ -75,5 +75,19 @@ describe('urlListado() (Laborum)', () => {
 
   test('con dias > 30: sin filtro', () => {
     assert.equal(urlListado('qa', 1, 90), 'https://www.laborum.cl/empleos-busqueda-qa.html');
+  });
+});
+
+describe('esFechaAproximada() (Laborum)', () => {
+  test('"Actualizado ..." es aproximada (es la última edición, no la publicación)', () => {
+    for (const t of ['Actualizado hace 5 días', 'Actualizado hoy', 'Actualizado ayer']) {
+      assert.equal(esFechaAproximada(t), true, t);
+    }
+  });
+
+  test('"Publicado/Publicada ..." es la fecha real: no es aproximada', () => {
+    for (const t of ['Publicada hace 3 días', 'Publicado hoy', 'Publicada ayer']) {
+      assert.equal(esFechaAproximada(t), false, t);
+    }
   });
 });

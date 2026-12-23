@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import { generarId, claveContenido, agregarNuevas, cargar, cambiarEstado, marcarVisitada } from '../src/store';
-import { Oferta } from '../src/tipos';
+import { Oferta, OfertaCruda } from '../src/tipos';
+import { puntuar, aOfertaGuardable } from '../src/match';
 
 // IMPORTANTE: todos los tests que escriben usan el perfil "__test", así tocan
 // data/ofertas.__test.json y nunca la lista real del usuario.
@@ -103,5 +104,39 @@ describe('cambiarEstado() y marcarVisitada()', () => {
 
   test('devuelve false si el id no existe', () => {
     assert.equal(cambiarEstado('noexiste', 'postulada', PERFIL), false);
+  });
+});
+
+describe('persistencia de la fecha de publicación', () => {
+  const cruda: OfertaCruda = {
+    fuente: 'laborum',
+    titulo: 'Desarrollador PHP',
+    empresa: 'Acme SpA',
+    ubicacion: 'Santiago',
+    remoto: false,
+    url: 'https://ejemplo.cl/fecha',
+    salario: '',
+    descripcion: 'PHP',
+    tags: [],
+    publicada_en: '2026-12-20',
+    fecha_aproximada: true,
+  };
+
+  test('aOfertaGuardable conserva publicada_en y fecha_aproximada', () => {
+    const perfil = {
+      nombre: 'T', busquedas: ['php'], skills: ['PHP'], evitar: [],
+      preferencias: { solo_remoto: false, ubicaciones: ['Chile'] },
+      puntaje_minimo: 0, fuentes: {},
+    } as any;
+    const o = aOfertaGuardable(cruda, puntuar(cruda, perfil));
+    assert.equal(o.publicada_en, '2026-12-20');
+    assert.equal(o.fecha_aproximada, true);
+  });
+
+  test('sobreviven a guardar y volver a cargar el archivo', () => {
+    agregarNuevas([oferta({ url: cruda.url, publicada_en: '2026-12-20', fecha_aproximada: true })], PERFIL);
+    const [guardada] = cargar(PERFIL);
+    assert.equal(guardada.publicada_en, '2026-12-20');
+    assert.equal(guardada.fecha_aproximada, true);
   });
 });

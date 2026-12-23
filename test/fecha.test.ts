@@ -1,3 +1,6 @@
+// Zona fija para tests deterministas de conversión a día local (ver abajo).
+process.env.TZ = 'America/Santiago';
+
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -66,6 +69,20 @@ describe('parseFechaRelativa()', () => {
     assert.equal(parseFechaRelativa('Hace 1 mes', AHORA), '2026-11-23');
   });
 
+  test('números escritos con palabras ("un", "una")', () => {
+    assert.equal(parseFechaRelativa('Hace un día', AHORA), '2026-12-22');
+    assert.equal(parseFechaRelativa('hace una hora', AHORA), '2026-12-23');
+    assert.equal(parseFechaRelativa('Hace un minuto', AHORA), '2026-12-23');
+    assert.equal(parseFechaRelativa('Hace una semana', AHORA), '2026-12-16');
+    assert.equal(parseFechaRelativa('Hace un mes', AHORA), '2026-11-23');
+    assert.equal(parseFechaRelativa('Actualizado hace un día', AHORA), '2026-12-22');
+  });
+
+  test('semanas y meses en plural (1 mes = 30 días, 1 semana = 7 días)', () => {
+    assert.equal(parseFechaRelativa('Hace 3 meses', AHORA), '2026-09-24');
+    assert.equal(parseFechaRelativa('Hace 1 semana', AHORA), '2026-12-16');
+  });
+
   test('texto no reconocible devuelve undefined', () => {
     assert.equal(parseFechaRelativa('Nuevo', AHORA), undefined);
     assert.equal(parseFechaRelativa('', AHORA), undefined);
@@ -77,6 +94,18 @@ describe('fechas absolutas', () => {
   test('parseFechaISO acepta YYYY-MM-DD y fecha-hora ISO', () => {
     assert.equal(parseFechaISO('2026-12-20'), '2026-12-20');
     assert.equal(parseFechaISO('2026-12-20T10:30:00Z'), '2026-12-20');
+  });
+
+  // Estos tests fijan TZ=America/Santiago (verano, UTC-3) al inicio de este archivo
+  // para no depender de la zona de la máquina: cada archivo corre en su propio proceso.
+  test('parseFechaISO con hora y offset/Z da el día calendario LOCAL', () => {
+    assert.equal(parseFechaISO('2026-12-21T02:00:00Z'), '2026-12-20');
+    assert.equal(parseFechaISO('2026-12-21T02:00:00+00:00'), '2026-12-20');
+    assert.equal(parseFechaISO('2026-12-21T00:00:00.000Z'), '2026-12-20');
+    assert.equal(parseFechaISO('2026-12-20T23:30:00-03:00'), '2026-12-20');
+    assert.equal(parseFechaISO('2026-12-21T03:00:00Z'), '2026-12-21');
+    assert.equal(parseFechaISO('2026-12-20T10:30:00'), '2026-12-20'); // sin offset = ya es local
+    assert.equal(parseFechaISO('2026-12-21 02:00:00+00:00'), '2026-12-20');
   });
 
   test('parseFechaISO rechaza basura y fechas imposibles', () => {

@@ -164,7 +164,11 @@ anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
 - Fecha por fuente: GetOnBoard `published_at` (unix); LinkedIn y beBee `time[datetime]`
   (el texto puede venir vacío); Computrabajo texto relativo en `p.fs13.fc_aux`;
   Trabajando `.date` dentro de `.result-box-container`; Trabajo.org lee `datePosted` del JSON-LD `JobPosting` en el DETALLE de cada oferta nueva (`fechaDesdeDetalle()`);
-  Laborum "Actualizado hace N días" = fecha APROXIMADA (`fecha_aproximada: true`).
+  Laborum "Actualizado ..." = fecha APROXIMADA (`fecha_aproximada: true`); "Publicado/Publicada ..."
+  (tarjetas con filtro de URL) = fecha real (`esFechaAproximada()`).
+- `fecha.ts`: ISO con hora y zona (`...T02:00:00Z`) se convierte al día calendario LOCAL;
+  sin zona se toma la fecha tal cual. Textos relativos aceptan "un/una" ("hace un día").
+  Los tests fijan `process.env.TZ = 'America/Santiago'` para ser deterministas.
 - Trabajo.org: ir directo a `?fresh=N` da 429 (anti-bot); funciona disparando el click
   (por JS, la píldora está oculta) del link `a.results-filter-pill` tras buscar por formulario.
   Si tras el filtro hay 0 tarjetas o HTTP >= 400, vuelve a los resultados sin filtrar con aviso (`elegirResultados()`).

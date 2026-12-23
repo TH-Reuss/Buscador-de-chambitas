@@ -1,3 +1,6 @@
+// Zona fija para que la conversión a día local sea determinista (cada archivo corre en su proceso).
+process.env.TZ = 'America/Santiago';
+
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { fechaDesdeDetalle, detalleBloqueado, elegirResultados, planearDetalles } from '../src/fuentes/trabajoorg';
@@ -6,6 +9,11 @@ import { generarId } from '../src/store';
 const ld = (json: string) => `<html><head><script type="application/ld+json">${json}</script></head><body></body></html>`;
 
 describe('fechaDesdeDetalle() (Trabajo.org)', () => {
+  test('medianoche UTC es una fecha sin hora: no retrocede un día; otras horas sí se pasan a local', () => {
+    assert.equal(fechaDesdeDetalle(ld('{"@type":"JobPosting","datePosted":"2026-12-21T00:00:00Z"}')), '2026-12-21');
+    assert.equal(fechaDesdeDetalle(ld('{"@type":"JobPosting","datePosted":"2026-12-21T02:00:00Z"}')), '2026-12-20');
+  });
+
   test('lee datePosted de un JobPosting simple', () => {
     const html = ld('{"@context":"https://schema.org","@type":"JobPosting","datePosted":"2026-12-21T00:00:00+00:00","validThrough":"2027-01-20T00:00:00+00:00"}');
     assert.equal(fechaDesdeDetalle(html), '2026-12-21');

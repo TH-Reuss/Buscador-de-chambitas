@@ -52,26 +52,37 @@ export function parseFechaRelativa(texto: string, ahora: Date = new Date()): str
   if (/\bhoy\b/.test(t)) return restarDias(ahora, 0);
 
   // Horas y minutos pueden cruzar la medianoche ("hace 20 horas" a mediodía = ayer).
-  const horas = t.match(/hace (\d+) (hora|horas|h)\b/);
+  // "hace un día / una hora" se escribe con palabra en vez de número: cuenta como 1.
+  const n = t.replace(/\bhace (un|una) /, 'hace 1 ');
+  const horas = n.match(/hace (\d+) (hora|horas|h)\b/);
   if (horas) return aISO(new Date(ahora.getTime() - Number(horas[1]) * 60 * 60 * 1000));
-  const minutos = t.match(/hace (\d+) (minuto|minutos|min)\b/);
+  const minutos = n.match(/hace (\d+) (minuto|minutos|min)\b/);
   if (minutos) return aISO(new Date(ahora.getTime() - Number(minutos[1]) * 60 * 1000));
 
-  const dias = t.match(/hace (\d+) dias?/);
+  const dias = n.match(/hace (\d+) dias?/);
   if (dias) return restarDias(ahora, Number(dias[1]));
-  const semanas = t.match(/hace (\d+) semanas?/);
+  const semanas = n.match(/hace (\d+) semanas?/);
   if (semanas) return restarDias(ahora, Number(semanas[1]) * 7);
-  const meses = t.match(/hace (\d+) mes(es)?\b/);
+  const meses = n.match(/hace (\d+) mes(es)?\b/);
   if (meses) return restarDias(ahora, Number(meses[1]) * 30);
 
   return undefined;
 }
 
-// "2026-12-20" o "2026-12-20T10:30:00Z" → "2026-12-20" (solo la parte de fecha).
+// "2026-12-20" → "2026-12-20". Con hora y zona ("...T02:00:00Z", "...-03:00") se convierte
+// al día calendario LOCAL del usuario (2026-12-21T02:00:00Z en Chile = 2026-12-20).
+// Con hora pero sin zona se asume que ya es local y se toma solo la fecha.
 export function parseFechaISO(texto?: string | null): string | undefined {
-  const m = (texto ?? '').trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
+  const t = (texto ?? '').trim();
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
   if (!m) return undefined;
-  return armarISO(Number(m[1]), Number(m[2]), Number(m[3]));
+  const dia = armarISO(Number(m[1]), Number(m[2]), Number(m[3]));
+  if (!dia) return undefined;
+  if (/(?:\d|\s)(Z|[+-]\d{2}(?::?\d{2})?)$/i.test(t) && /[T\s]\d{2}:/.test(t)) {
+    const d = new Date(t.replace(/^(\d{4}-\d{2}-\d{2})\s+/, '$1T'));
+    if (!Number.isNaN(d.getTime())) return aISO(d);
+  }
+  return dia;
 }
 
 // Segundos desde 1970 (formato de GetOnBoard) → fecha ISO.

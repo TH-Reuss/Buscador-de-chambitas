@@ -30,6 +30,14 @@ const BASE = 'https://cl.trabajo.org';
 export const MAX_DETALLES = 30;
 const PAUSA_DETALLE_MS = 2000;
 
+// Trabajo.org publica `datePosted` como medianoche UTC ("2026-12-21T00:00:00+00:00"): es una
+// fecha sin hora real, así que se toma tal cual en vez de convertirla a hora local (en Chile
+// quedaría un día antes). Cualquier otra hora sí se convierte al día local (parseFechaISO).
+function fechaPosted(texto?: string): string | undefined {
+  const t = (texto ?? '').trim();
+  return parseFechaISO(t.replace(/^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0+)?(?:Z|[+-]00:?00)$/i, '$1'));
+}
+
 // Lee `datePosted` del JSON-LD `JobPosting` del detalle. Tolera varios bloques ld+json,
 // arreglos, `@graph`, `@type` como arreglo y JSON mal formado (rescata con regex).
 export function fechaDesdeDetalle(html: string): string | undefined {
@@ -41,7 +49,7 @@ export function fechaDesdeDetalle(html: string): string | undefined {
     } catch {
       // JSON roto: si habla de un JobPosting, intento rescatar el campo con regex.
       if (/JobPosting/.test(texto)) {
-        fecha = parseFechaISO(texto.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1]);
+        fecha = fechaPosted(texto.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1]);
       }
     }
     if (fecha) return fecha;
@@ -60,7 +68,7 @@ function buscarDatePosted(nodo: any): string | undefined {
   if (!nodo || typeof nodo !== 'object') return undefined;
   const tipos = ([] as unknown[]).concat(nodo['@type']);
   if (tipos.includes('JobPosting') && typeof nodo.datePosted === 'string') {
-    return parseFechaISO(nodo.datePosted);
+    return fechaPosted(nodo.datePosted);
   }
   return buscarDatePosted(nodo['@graph']);
 }
