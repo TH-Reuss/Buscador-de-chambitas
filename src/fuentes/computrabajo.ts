@@ -1,7 +1,7 @@
 import { Page } from 'playwright';
 import { OfertaCruda } from '../tipos';
 import { fechaOferta } from '../fecha';
-import { paramComputrabajo } from './filtrofecha';
+import { paramComputrabajo, tramoComputrabajo, inferirFechaPorTramo } from './filtrofecha';
 import { conNavegador } from './navegador';
 
 // Computrabajo Chile. No tiene API pública, así que leemos el HTML del listado.
@@ -53,7 +53,7 @@ async function leerPagina(
   dias?: number
 ): Promise<OfertaCruda[]> {
   const url = urlListado(query, pagina, dias);
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
   // Cada oferta es un artículo con clase que empieza con "box_offer".
   await page.waitForSelector('article.box_offer', { timeout: 12000 }).catch(() => {});
 
@@ -105,11 +105,14 @@ async function leerPagina(
       };
     });
   }, HOST_OFERTA);
-  return crudas.map(({ fechaTexto, ...o }) => ({
+  const ofertas = crudas.map(({ fechaTexto, ...o }) => ({
     ...o,
     descripcion: descripcionTarjeta(o.descripcion, fechaTexto, o.titulo),
     ...fechaOferta(fechaTexto),
   }));
+  // Filtro aplicado = la URL llevaba pubdate y la página respondió sin error HTTP.
+  inferirFechaPorTramo(ofertas, tramoComputrabajo(dias), !!paramComputrabajo(dias) && (resp?.status() ?? 200) < 400);
+  return ofertas;
 }
 
 export async function scrapeComputrabajo(busquedas: string[], dias?: number): Promise<OfertaCruda[]> {

@@ -1,6 +1,6 @@
 import { OfertaCruda } from '../tipos';
 import { fechaOferta } from '../fecha';
-import { paramBeBee } from './filtrofecha';
+import { paramBeBee, tramoBeBee, inferirFechaPorTramo } from './filtrofecha';
 import { conNavegador } from './navegador';
 import { Page } from 'playwright';
 
@@ -34,7 +34,7 @@ async function leerPagina(
     `${BASE}/cl/jobs?q=${encodeURIComponent(query)}` +
     (pagina > 1 ? `&page=${pagina}` : '') +
     (dentro ? `&postedWithin=${dentro}` : '');
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForSelector('a[href*="--ss-cl-"]', { timeout: 12000 }).catch(() => {});
   await page.waitForTimeout(2000);
 
@@ -107,7 +107,10 @@ async function leerPagina(
     }
     return ofertas;
   }, BASE);
-  return crudas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto) }));
+  const ofertas = crudas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto) }));
+  // Filtro aplicado = la URL llevaba postedWithin y la página respondió sin error HTTP.
+  inferirFechaPorTramo(ofertas, tramoBeBee(dias), !!dentro && (resp?.status() ?? 200) < 400);
+  return ofertas;
 }
 
 export async function scrapeBeBee(busquedas: string[], dias?: number): Promise<OfertaCruda[]> {

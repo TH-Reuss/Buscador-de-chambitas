@@ -172,6 +172,22 @@ describe('agregarNuevas() — completa la fecha de ofertas ya guardadas', () => 
     assert.ok(!g.fecha_aproximada);
   });
 
+  test('una fecha inferida (hoy, aproximada) se reemplaza por la exacta cuando llega', () => {
+    agregarNuevas([oferta({ url: 'https://ejemplo.cl/b6', publicada_en: '2026-12-23', fecha_aproximada: true })], PERFIL);
+    const r = agregarNuevas([oferta({ url: 'https://ejemplo.cl/b6', publicada_en: '2026-12-22' })], PERFIL);
+    assert.equal(r.fechasCompletadas, 1);
+    const [g] = cargar(PERFIL);
+    assert.equal(g.publicada_en, '2026-12-22');
+    assert.ok(!g.fecha_aproximada);
+  });
+
+  test('idsConFecha() no cuenta las fechas aproximadas (así Trabajo.org vuelve a pedir la exacta)', () => {
+    agregarNuevas([oferta({ titulo: 'Exacta', url: 'https://ejemplo.cl/c1', publicada_en: '2026-12-20' })], PERFIL);
+    agregarNuevas([oferta({ titulo: 'Inferida', url: 'https://ejemplo.cl/c2', publicada_en: '2026-12-23', fecha_aproximada: true })], PERFIL);
+    const [exacta] = cargar(PERFIL).filter((o) => o.titulo === 'Exacta');
+    assert.deepEqual([...idsConFecha(PERFIL)], [exacta.id]);
+  });
+
   test('sin fecha nueva, exacta sobre exacta y aproximada sobre aproximada no se tocan', () => {
     agregarNuevas([oferta({ titulo: 'Oferta B3', url: 'https://ejemplo.cl/b3', publicada_en: '2026-12-10' })], PERFIL);
     agregarNuevas([oferta({ titulo: 'Oferta B4', url: 'https://ejemplo.cl/b4', publicada_en: '2026-12-10', fecha_aproximada: true })], PERFIL);

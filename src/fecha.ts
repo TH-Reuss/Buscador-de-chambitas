@@ -15,6 +15,11 @@ function aISO(d: Date): string {
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 }
 
+// Día calendario local de `ahora` como "YYYY-MM-DD".
+export function hoyISO(ahora: Date = new Date()): string {
+  return aISO(ahora);
+}
+
 // Arma "YYYY-MM-DD" validando que la fecha exista (rechaza 31-02, mes 13, etc.).
 function armarISO(anio: number, mes: number, dia: number): string | undefined {
   const d = new Date(anio, mes - 1, dia);

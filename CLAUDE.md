@@ -196,6 +196,15 @@ anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
   con pausa de 2 s y tope `MAX_DETALLES` (30) por corrida. Ante 429/no-200/anti-bot/timeout se corta
   y el resto queda sin fecha (nunca se descarta). Se hace siempre (no solo con `--dias`) porque la fecha se ve en el panel.
   Limitación: ofertas descartadas por el perfil o duplicadas por contenido no se guardan, así que se re-piden en cada corrida (cuentan para el tope).
+- Fecha inferida por "último día" (`inferirFechaPorTramo()` en `filtrofecha.ts`): si el tramo
+  del filtro es exactamente 1 día (`--dias 1`: LinkedIn `r86400`, Computrabajo `pubdate=1`, beBee
+  `24h`, Trabajo.org `fresh=1`) y el filtro SÍ se aplicó a la petición que trajo la oferta, las que
+  siguen sin `publicada_en` reciben hoy (local) con `fecha_aproximada: true`. Aplicado = LinkedIn
+  respuesta OK con f_TPR; Computrabajo/beBee URL con el parámetro y HTTP < 400; Trabajo.org solo la
+  rama filtrada de `elegirResultados` (no el fallback), y se infiere DESPUÉS de leer los detalles.
+  Límites: nunca pisa una fecha extraída; no con tramos > 1 día; no en GetOnBoard/Trabajando (sin
+  filtro del portal) ni Laborum (mínimo 3 días). `idsConFecha()` ignora fechas aproximadas, así
+  Trabajo.org vuelve a pedir la fecha exacta, y el store reemplaza aproximada por exacta.
 - El HTML crudo puede traer espacios dobles ("Hace  2  días"): el parser normaliza.
 - En los scrapers con navegador, el texto de fecha se lee dentro de `$$eval` y se
   interpreta fuera (el código del navegador no puede importar `fecha.ts`).

@@ -1,6 +1,6 @@
 import { OfertaCruda } from '../tipos';
 import { parseFechaISO } from '../fecha';
-import { paramLinkedIn } from './filtrofecha';
+import { paramLinkedIn, tramoLinkedIn, inferirFechaPorTramo } from './filtrofecha';
 
 // LinkedIn no da API abierta, pero su endpoint "jobs-guest" devuelve HTML sin login.
 // Ojo: LinkedIn limita las peticiones (puede dar 429). Por eso viene apagado por
@@ -84,6 +84,8 @@ async function buscarPagina(
       publicada_en: fechaDeTarjeta(t),
     });
   }
+  // La petición con f_TPR respondió bien: estas tarjetas vienen del filtro (ver inferirFechaPorTramo).
+  inferirFechaPorTramo(ofertas, tramoLinkedIn(dias), !!tpr);
   return ofertas;
 }
 

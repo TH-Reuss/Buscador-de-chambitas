@@ -1,7 +1,7 @@
 import type { Page } from 'playwright';
 import { OfertaCruda } from '../tipos';
 import { conNavegador } from './navegador';
-import { paramTrabajoOrg } from './filtrofecha';
+import { paramTrabajoOrg, tramoTrabajoOrg, inferirFechaPorTramo } from './filtrofecha';
 import { parseFechaISO } from '../fecha';
 import { generarId } from '../store';
 
@@ -227,6 +227,8 @@ export async function scrapeTrabajoOrg(
 ): Promise<OfertaCruda[]> {
   const fresh = paramTrabajoOrg(dias);
   const porUrl = new Map<string, OfertaCruda>();
+  // URLs que salieron de la página CON el filtro `fresh` aplicado (no del fallback sin filtrar).
+  const delFiltro = new Set<string>();
   try {
     await conNavegador(async (page) => {
       for (const q of busquedas) {
@@ -264,6 +266,7 @@ export async function scrapeTrabajoOrg(
             const r = elegirResultados(filtradas, ofertas, estado);
             if (r.fallback) console.warn(`   ⚠ Trabajo.org: el filtro de fecha ${r.motivo} en "${q}"; uso los resultados sin filtrar.`);
             ofertas = r.ofertas;
+            if (!r.fallback) for (const o of ofertas) delFiltro.add(o.url);
           }
           for (const o of ofertas) porUrl.set(o.url, o);
         } catch (e: any) {
@@ -280,6 +283,9 @@ export async function scrapeTrabajoOrg(
       } catch (e: any) {
         console.warn(`   ⚠ Trabajo.org: no pude leer las fechas: ${e.message}`);
       }
+      // Tras leer los detalles: lo que siga sin fecha y vino del filtro `fresh=1` es de las últimas 24 h.
+      // Si una misma URL salió también sin filtrar en otra búsqueda, no cuenta (solo el filtrado seguro).
+      inferirFechaPorTramo([...porUrl.values()].filter((o) => delFiltro.has(o.url)), tramoTrabajoOrg(dias), !!fresh);
     });
   } catch (e: any) {
     console.warn(`   ⚠ Trabajo.org no pudo abrir el navegador: ${e.message}`);

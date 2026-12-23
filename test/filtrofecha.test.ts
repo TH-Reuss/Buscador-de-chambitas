@@ -6,7 +6,13 @@ import {
   paramBeBee,
   paramTrabajoOrg,
   paramLaborum,
+  inferirFechaPorTramo,
+  tramoLinkedIn,
+  tramoComputrabajo,
+  tramoBeBee,
+  tramoTrabajoOrg,
 } from '../src/fuentes/filtrofecha';
+import { OfertaCruda } from '../src/tipos';
 
 describe('filtros de fecha por URL (tramo más chico que cubre N días)', () => {
   test('LinkedIn: f_TPR en segundos (1d, 7d, 30d)', () => {
@@ -62,5 +68,47 @@ describe('Laborum: slug dias_fecha_publicacion en la ruta', () => {
   test('sin dias o más de 30: sin filtro', () => {
     assert.equal(paramLaborum(undefined), undefined);
     assert.equal(paramLaborum(31), undefined);
+  });
+});
+
+describe('inferirFechaPorTramo (portal filtró por el último día)', () => {
+  const ahora = new Date(2026, 11, 23, 15, 0, 0); // 2026-12-23 local
+  const cruda = (extra: Partial<OfertaCruda> = {}): OfertaCruda => ({
+    fuente: 'x', titulo: 't', empresa: 'e', ubicacion: 'u', remoto: false,
+    url: 'https://x/1', salario: '', descripcion: '', tags: [], ...extra,
+  });
+
+  test('tramo de 1 día con filtro aplicado: las sin fecha quedan con hoy, aproximada', () => {
+    const [o] = [cruda()];
+    const n = inferirFechaPorTramo([o], 1, true, ahora);
+    assert.equal(n, 1);
+    assert.equal(o.publicada_en, '2026-12-23');
+    assert.equal(o.fecha_aproximada, true);
+  });
+
+  test('nunca pisa una fecha extraída (exacta ni aproximada)', () => {
+    const exacta = cruda({ publicada_en: '2026-12-22' });
+    const aprox = cruda({ publicada_en: '2026-12-21', fecha_aproximada: true });
+    assert.equal(inferirFechaPorTramo([exacta, aprox], 1, true, ahora), 0);
+    assert.equal(exacta.publicada_en, '2026-12-22');
+    assert.ok(!exacta.fecha_aproximada);
+    assert.equal(aprox.publicada_en, '2026-12-21');
+  });
+
+  test('sin filtro aplicado, con tramo mayor a 1 día o sin tramo: no infiere', () => {
+    for (const [tramo, aplicado] of [[1, false], [3, true], [7, true], [undefined, true]] as const) {
+      const o = cruda();
+      assert.equal(inferirFechaPorTramo([o], tramo, aplicado, ahora), 0);
+      assert.equal(o.publicada_en, undefined);
+      assert.equal(o.fecha_aproximada, undefined);
+    }
+  });
+
+  test('tramoLinkedIn/Computrabajo/BeBee/TrabajoOrg: --dias 1 da tramo 1; otros no', () => {
+    for (const f of [tramoLinkedIn, tramoComputrabajo, tramoBeBee, tramoTrabajoOrg]) {
+      assert.equal(f(1), 1);
+      assert.equal(f(2) === 1, false);
+      assert.equal(f(undefined), undefined);
+    }
   });
 });

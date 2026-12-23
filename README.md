@@ -99,6 +99,11 @@ Cada página lo soporta distinto:
 - Además, cuando la oferta trae fecha, se descarta localmente si es más antigua que
   el límite (así el filtro es exacto aunque el portal use tramos).
 - **Las ofertas sin fecha conocida nunca se descartan por fecha.**
+- Con `--dias 1`, si el portal aplicó su filtro de "últimas 24 h" (LinkedIn, Computrabajo,
+  beBee, Trabajo.org), las ofertas que aun así no traen fecha se marcan como publicadas hoy
+  (aprox.). No pasa con otros plazos, ni si el filtro no se pudo aplicar, ni en GetOnBoard,
+  Trabajando o Laborum. Si luego llega la fecha exacta, reemplaza a la aproximada.
+
 - **Laborum** sin filtro solo muestra "Actualizado hace N días", que no es la fecha de
   publicación: se usa como fecha **aproximada** (el panel la marca "aprox."). Con el
   filtro de fecha en la URL las tarjetas dicen "Publicado hace N días": esa sí es la fecha

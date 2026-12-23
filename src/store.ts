@@ -55,10 +55,11 @@ export function guardar(ofertas: Oferta[], perfil?: string): void {
   fs.writeFileSync(rutaDatos(perfil), JSON.stringify(ofertas, null, 2), 'utf8');
 }
 
-// Ids de las ofertas guardadas que ya tienen fecha de publicación. Trabajo.org lo usa
-// para no pedir el detalle de lo que ya está resuelto (y sí el de lo guardado sin fecha).
+// Ids de las ofertas guardadas que ya tienen fecha de publicación EXACTA. Trabajo.org lo usa
+// para no pedir el detalle de lo que ya está resuelto (y sí el de lo guardado sin fecha o con
+// fecha solo aproximada, p. ej. la inferida por el filtro de "último día": así se completa la real).
 export function idsConFecha(perfil?: string): Set<string> {
-  return new Set(cargar(perfil).filter((o) => o.publicada_en).map((o) => o.id));
+  return new Set(cargar(perfil).filter((o) => o.publicada_en && !o.fecha_aproximada).map((o) => o.id));
 }
 
 // Completa la fecha de una oferta ya guardada con la que trae otra copia (misma oferta
