@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { fechaDeTarjeta } from '../src/fuentes/linkedin';
-import { urlListado } from '../src/fuentes/computrabajo';
+import { urlListado, descripcionTarjeta } from '../src/fuentes/computrabajo';
 
 describe('LinkedIn — fechaDeTarjeta()', () => {
   test('toma la fecha del atributo datetime aunque el texto del <time> esté vacío', () => {
@@ -32,5 +32,22 @@ describe('Computrabajo — urlListado()', () => {
 
   test('más allá del mayor tramo no agrega pubdate', () => {
     assert.doesNotMatch(urlListado('qa', 1, 90), /pubdate/);
+  });
+});
+
+describe('descripcionTarjeta() (Computrabajo)', () => {
+  test('si la "descripción" es el texto de fecha (la tarjeta no trae resumen) usa el título', () => {
+    for (const fecha of ['Hace 5 minutos', 'Hace 7 horas', 'Ayer', 'Hace 3 días', 'Hoy']) {
+      assert.equal(descripcionTarjeta(fecha, fecha, 'Desarrollador PHP'), 'Desarrollador PHP', fecha);
+    }
+  });
+
+  test('descripción vacía usa el título', () => {
+    assert.equal(descripcionTarjeta('', '', 'Desarrollador PHP'), 'Desarrollador PHP');
+  });
+
+  test('un resumen real se conserva', () => {
+    const resumen = 'Buscamos desarrollador con experiencia en Laravel y MySQL para equipo remoto.';
+    assert.equal(descripcionTarjeta(resumen, 'Hace 2 días', 'Dev'), resumen);
   });
 });

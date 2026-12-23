@@ -36,6 +36,15 @@ export function urlListado(query: string, pagina: number, dias?: number): string
   return `${BASE}/trabajo-de-${encodeURIComponent(slug(query))}` + (params.length ? `?${params.join('&')}` : '');
 }
 
+// La tarjeta del listado casi nunca trae resumen: el único `p.fs13` es el texto de fecha
+// ("Hace 5 minutos"), que antes quedaba guardado como descripción (verificado en vivo).
+// Si la descripción candidata es esa fecha (o está vacía) se usa el título.
+export function descripcionTarjeta(desc: string, fechaTexto: string, titulo: string): string {
+  const d = desc.trim();
+  if (!d || d === fechaTexto.trim()) return titulo;
+  return d;
+}
+
 // Lee UNA página del listado (pagina 1 = sin parámetro).
 async function leerPagina(
   page: Page,
@@ -70,7 +79,7 @@ async function leerPagina(
 
       // Descripción: algún párrafo que no sea empresa ni ubicación.
       const desc =
-        limpio(n.querySelector('div.fc_aux, p.fs13, p.mtB')?.textContent) ||
+        limpio(n.querySelector('div.fc_aux, p.fs13:not(.fc_aux), p.mtB')?.textContent) ||
         limpio(
           Array.from(n.querySelectorAll('p'))
             .map((p) => limpio(p.textContent))
@@ -96,7 +105,11 @@ async function leerPagina(
       };
     });
   }, HOST_OFERTA);
-  return crudas.map(({ fechaTexto, ...o }) => ({ ...o, ...fechaOferta(fechaTexto) }));
+  return crudas.map(({ fechaTexto, ...o }) => ({
+    ...o,
+    descripcion: descripcionTarjeta(o.descripcion, fechaTexto, o.titulo),
+    ...fechaOferta(fechaTexto),
+  }));
 }
 
 export async function scrapeComputrabajo(busquedas: string[], dias?: number): Promise<OfertaCruda[]> {
