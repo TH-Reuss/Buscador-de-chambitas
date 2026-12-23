@@ -75,6 +75,7 @@ export function paginaHtml(): string {
     <select id="orden" class="sel-orden" onchange="setOrden(this.value)" title="Ordenar la lista">
       <option value="puntaje">Mejor calce</option>
       <option value="reciente">Más recientes</option>
+      <option value="publicacion">Publicación más reciente</option>
       <option value="titulo">Título A-Z</option>
       <option value="empresa">Empresa A-Z</option>
     </select>
@@ -110,6 +111,25 @@ function fechaRelativa(iso) {
   if (dias < 30) return 'hace ' + dias + ' días';
   const meses = Math.floor(dias / 30);
   return 'hace ' + meses + (meses === 1 ? ' mes' : ' meses');
+}
+
+// Fecha de publicación de la oferta en el portal (no confundir con "en tu lista").
+// Sin fecha conocida se avisa; si es una estimación (Laborum) se marca "aprox.".
+function textoPublicacion(o) {
+  if (!o.publicada_en) return 'fecha de publicación desconocida';
+  const p = o.publicada_en.split('-').map(Number);
+  const hoy = new Date();
+  const dias = Math.max(0, Math.round(
+    (new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) - new Date(p[0], p[1] - 1, p[2])) / 86400000));
+  let t;
+  if (dias === 0) t = 'publicada hoy';
+  else if (dias === 1) t = 'publicada ayer';
+  else if (dias < 30) t = 'publicada hace ' + dias + ' días';
+  else {
+    const meses = Math.floor(dias / 30);
+    t = 'publicada hace ' + meses + (meses === 1 ? ' mes' : ' meses');
+  }
+  return t + (o.fecha_aproximada ? ' (aprox.)' : '');
 }
 
 async function cargar() {
@@ -189,7 +209,8 @@ function tarjeta(o) {
       '<button class="b-volver" onclick="accion(\\''+o.id+'\\',\\'nueva\\')">↩ Volver a nuevas</button>' +
       '<a class="link" href="'+esc(abrirUrl)+'" target="_blank" style="align-self:center">ver oferta ↗</a>';
   }
-  const vista = o.encontrada_en ? '<div class="fecha">🕘 en tu lista ' + fechaRelativa(o.encontrada_en) + '</div>' : '';
+  const publicada = '<div class="fecha">📅 ' + textoPublicacion(o) + '</div>';
+  const vista = publicada + (o.encontrada_en ? '<div class="fecha">🕘 en tu lista ' + fechaRelativa(o.encontrada_en) + '</div>' : '');
   // Salvavidas universal: buscar el aviso en Google por título + empresa.
   const google = '<a class="link-google" target="_blank" href="'+googleUrl+'">🔍 Google</a>';
   return '<div class="card">' +
@@ -224,6 +245,8 @@ function render() {
   // postulaste; en el resto, cuándo entró la oferta a tu lista.
   const fechaDe = o => (filtro === 'postulada' ? (o.actualizada_en || '') : (o.encontrada_en || ''));
   if (orden === 'reciente') items.sort((a, b) => fechaDe(b).localeCompare(fechaDe(a)));
+  // Publicación más reciente: las que no traen fecha quedan al final.
+  else if (orden === 'publicacion') items.sort((a, b) => (b.publicada_en || '').localeCompare(a.publicada_en || '') || b.puntaje - a.puntaje);
   else if (orden === 'titulo') items.sort((a, b) => (a.titulo || '').localeCompare(b.titulo || '', 'es'));
   else if (orden === 'empresa') items.sort((a, b) => (a.empresa || '').localeCompare(b.empresa || '', 'es'));
   else items.sort((a, b) => b.puntaje - a.puntaje);
