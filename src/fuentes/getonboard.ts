@@ -1,4 +1,5 @@
 import { OfertaCruda } from '../tipos';
+import { fechaDesdeUnix } from '../fecha';
 
 // GetOnBoard tiene API pública JSON gratis. Nada de login ni navegador.
 // Docs: https://www.getonbrd.com/api
@@ -57,11 +58,15 @@ async function buscarQuery(query: string, porPagina = 50): Promise<OfertaCruda[]
         [textoDesde(a.description), textoDesde(a.functions), textoDesde(a.desirable)].join(' ')
       ).slice(0, 4000),
       tags: Array.isArray(a.tags) ? a.tags.map((t: any) => textoDesde(t)) : [],
+      // published_at viene en segundos unix. La API no tiene filtro por fecha en la URL:
+      // el recorte lo hace el filtro local de match.ts.
+      publicada_en: fechaDesdeUnix(Number(a.published_at)),
     };
   });
 }
 
-export async function scrapeGetOnBoard(busquedas: string[]): Promise<OfertaCruda[]> {
+// `dias` no se usa en la URL (GetOnBoard no tiene ese filtro); se acepta por uniformidad.
+export async function scrapeGetOnBoard(busquedas: string[], _dias?: number): Promise<OfertaCruda[]> {
   const porUrl = new Map<string, OfertaCruda>();
   for (const q of busquedas) {
     try {

@@ -1,4 +1,5 @@
 import { OfertaCruda } from '../tipos';
+import { parseFechaRelativa } from '../fecha';
 import { conNavegador } from './navegador';
 
 // Trabajando.com Chile. No tiene API pública y las ofertas se renderizan con
@@ -18,7 +19,7 @@ async function buscarQuery(query: string): Promise<OfertaCruda[]> {
     // Cada oferta es un div.result-box-container (se renderiza vía JS).
     await page.waitForSelector('.result-box-container', { timeout: 15000 }).catch(() => {});
 
-    return page.$$eval('.result-box-container', (nodos, base) => {
+    const crudas = await page.$$eval('.result-box-container', (nodos, base) => {
       return nodos.map((n) => {
         const a = n.querySelector('h2 a') as HTMLAnchorElement | null;
         const empresa = n.querySelector('.type')?.textContent?.trim() ?? '';
@@ -37,13 +38,18 @@ async function buscarQuery(query: string): Promise<OfertaCruda[]> {
           salario: '',
           descripcion: desc,
           tags: [],
+          // "Publicada hoy" / "Publicada ayer" / "Hace N días"; se interpreta fuera del navegador.
+          fechaTexto: n.querySelector('.date')?.textContent?.trim() ?? '',
         };
       });
     }, BASE);
+    return crudas.map(({ fechaTexto, ...o }) => ({ ...o, publicada_en: parseFechaRelativa(fechaTexto) }));
   });
 }
 
-export async function scrapeTrabajando(busquedas: string[]): Promise<OfertaCruda[]> {
+// Trabajando.com no tiene filtro por fecha en la URL: `dias` solo se acepta por uniformidad
+// (el recorte lo hace el filtro local de match.ts con la fecha de cada tarjeta).
+export async function scrapeTrabajando(busquedas: string[], _dias?: number): Promise<OfertaCruda[]> {
   const porUrl = new Map<string, OfertaCruda>();
   for (const q of busquedas) {
     try {

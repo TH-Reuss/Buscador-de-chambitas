@@ -1,4 +1,6 @@
 import { OfertaCruda } from '../tipos';
+import { parseFechaISO } from '../fecha';
+import { paramBeBee } from './filtrofecha';
 import { conNavegador } from './navegador';
 import { Page } from 'playwright';
 
@@ -20,13 +22,23 @@ const BASE = 'https://bebee.com';
 // ~20 ofertas por página; pagina con `&page=2` (ojo: `&p=2` NO sirve, repite la 1).
 const MAX_PAGINAS = 4;
 
-async function leerPagina(page: Page, query: string, pagina: number): Promise<OfertaCruda[]> {
-  const url = `${BASE}/cl/jobs?q=${encodeURIComponent(query)}` + (pagina > 1 ? `&page=${pagina}` : '');
+async function leerPagina(
+  page: Page,
+  query: string,
+  pagina: number,
+  dias?: number
+): Promise<OfertaCruda[]> {
+  // postedWithin = 24h|3d|7d|14d|30d (ver filtrofecha.ts).
+  const dentro = paramBeBee(dias);
+  const url =
+    `${BASE}/cl/jobs?q=${encodeURIComponent(query)}` +
+    (pagina > 1 ? `&page=${pagina}` : '') +
+    (dentro ? `&postedWithin=${dentro}` : '');
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForSelector('a[href*="--ss-cl-"]', { timeout: 12000 }).catch(() => {});
   await page.waitForTimeout(2000);
 
-  return page.$$eval('a[href*="--ss-cl-"]', (anclas, base) => {
+  const crudas = await page.$$eval('a[href*="--ss-cl-"]', (anclas, base) => {
     const vistos = new Set<string>();
     const ofertas: any[] = [];
 
@@ -89,13 +101,16 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
         salario: '',
         descripcion: descripcion.slice(0, 4000),
         tags: [],
+        // La fecha del texto ("20 dic 2026") se filtra de las líneas; la real está en <time datetime>.
+        fechaTexto: cont?.querySelector('time[datetime]')?.getAttribute('datetime') || '',
       });
     }
     return ofertas;
   }, BASE);
+  return crudas.map(({ fechaTexto, ...o }) => ({ ...o, publicada_en: parseFechaISO(fechaTexto) }));
 }
 
-export async function scrapeBeBee(busquedas: string[]): Promise<OfertaCruda[]> {
+export async function scrapeBeBee(busquedas: string[], dias?: number): Promise<OfertaCruda[]> {
   const porUrl = new Map<string, OfertaCruda>();
   try {
     // Un solo navegador para todas las búsquedas y páginas.
@@ -103,7 +118,7 @@ export async function scrapeBeBee(busquedas: string[]): Promise<OfertaCruda[]> {
       for (const q of busquedas) {
         for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
           try {
-            const ofertas = await leerPagina(page, q, pagina);
+            const ofertas = await leerPagina(page, q, pagina, dias);
             if (ofertas.length === 0) break; // no hay más páginas
             let nuevas = 0;
             for (const o of ofertas) {

@@ -1,5 +1,7 @@
 import { Page } from 'playwright';
 import { OfertaCruda } from '../tipos';
+import { parseFechaRelativa } from '../fecha';
+import { paramComputrabajo } from './filtrofecha';
 import { conNavegador } from './navegador';
 
 // Computrabajo Chile. No tiene API pública, así que leemos el HTML del listado.
@@ -25,13 +27,24 @@ function slug(q: string): string {
 }
 
 // Lee UNA página del listado (pagina 1 = sin parámetro).
-async function leerPagina(page: Page, query: string, pagina: number): Promise<OfertaCruda[]> {
-  const url = `${BASE}/trabajo-de-${encodeURIComponent(slug(query))}` + (pagina > 1 ? `?p=${pagina}` : '');
+async function leerPagina(
+  page: Page,
+  query: string,
+  pagina: number,
+  dias?: number
+): Promise<OfertaCruda[]> {
+  // pubdate = publicadas en los últimos 1|3|7|15|30 días (ver filtrofecha.ts).
+  const params: string[] = [];
+  if (pagina > 1) params.push(`p=${pagina}`);
+  const pubdate = paramComputrabajo(dias);
+  if (pubdate) params.push(`pubdate=${pubdate}`);
+  const url =
+    `${BASE}/trabajo-de-${encodeURIComponent(slug(query))}` + (params.length ? `?${params.join('&')}` : '');
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
   // Cada oferta es un artículo con clase que empieza con "box_offer".
   await page.waitForSelector('article.box_offer', { timeout: 12000 }).catch(() => {});
 
-  return page.$$eval('article.box_offer', (nodos, hostOferta) => {
+  const crudas = await page.$$eval('article.box_offer', (nodos, hostOferta) => {
     return nodos.map((n) => {
       const a = n.querySelector('h2 a, a.js-o-link') as HTMLAnchorElement | null;
       const limpio = (s: string | null | undefined) => (s || '').replace(/\s+/g, ' ').trim();
@@ -74,12 +87,15 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
         salario: '',
         descripcion: desc,
         tags: [],
+        // Texto relativo ("Hace 2 días", "Ayer"); se interpreta fuera del navegador.
+        fechaTexto: limpio(n.querySelector('p.fs13.fc_aux')?.textContent),
       };
     });
   }, HOST_OFERTA);
+  return crudas.map(({ fechaTexto, ...o }) => ({ ...o, publicada_en: parseFechaRelativa(fechaTexto) }));
 }
 
-export async function scrapeComputrabajo(busquedas: string[]): Promise<OfertaCruda[]> {
+export async function scrapeComputrabajo(busquedas: string[], dias?: number): Promise<OfertaCruda[]> {
   const porUrl = new Map<string, OfertaCruda>();
   try {
     // Un solo navegador para todas las búsquedas y páginas (abrir uno por término
@@ -88,7 +104,7 @@ export async function scrapeComputrabajo(busquedas: string[]): Promise<OfertaCru
       for (const q of busquedas) {
         for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
           try {
-            const ofertas = await leerPagina(page, q, pagina);
+            const ofertas = await leerPagina(page, q, pagina, dias);
             if (ofertas.length === 0) break; // no hay más páginas
             let nuevasEnPagina = 0;
             for (const o of ofertas) {

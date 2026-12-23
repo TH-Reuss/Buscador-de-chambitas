@@ -1,4 +1,5 @@
 import { OfertaCruda } from '../tipos';
+import { parseFechaRelativa } from '../fecha';
 import { conNavegador } from './navegador';
 import { Page } from 'playwright';
 
@@ -30,7 +31,7 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
   // El listado se pinta con JS: le damos un respiro.
   await page.waitForTimeout(2500);
 
-  return page.$$eval('a[href^="/empleos/"]', (anclas, base) => {
+  const crudas = await page.$$eval('a[href^="/empleos/"]', (anclas, base) => {
     const vistos = new Set<string>();
     const ofertas: any[] = [];
 
@@ -47,10 +48,14 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
         cont = cont.parentElement;
       }
 
-      const lineas = (cont?.innerText || '')
+      const todas = (cont?.innerText || '')
         .split('\n')
         .map((s) => s.trim())
-        .filter(Boolean)
+        .filter(Boolean);
+      // "Actualizado hace N días": fecha de ÚLTIMA ACTUALIZACIÓN, no de publicación.
+      const fechaTexto = todas.find((t) => /^(actualizado|publicado)\s+hace/i.test(t)) || '';
+
+      const lineas = todas
         // fuera: la fecha ("Actualizado hace 5 días"), la nota de la empresa ("4.0")
         // y los badges sueltos ("Nuevo", "Destacado", "Postulación rápida"), que si
         // no se colaban como título.
@@ -84,13 +89,22 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
         salario: '',
         descripcion: descripcion.slice(0, 3000),
         tags: [],
+        fechaTexto,
       });
     }
     return ofertas;
   }, BASE);
+  // Laborum no da fecha de publicación: usamos la de actualización como APROXIMADA.
+  // "Hace más de N días" se toma como N+1 días (ver parseFechaRelativa).
+  return crudas.map(({ fechaTexto, ...o }) => {
+    const publicada_en = parseFechaRelativa(fechaTexto);
+    return publicada_en ? { ...o, publicada_en, fecha_aproximada: true } : o;
+  });
 }
 
-export async function scrapeLaborum(busquedas: string[]): Promise<OfertaCruda[]> {
+// Laborum no tiene filtro por fecha en la URL: `dias` solo se acepta por uniformidad
+// (el recorte lo hace el filtro local de match.ts con la fecha aproximada).
+export async function scrapeLaborum(busquedas: string[], _dias?: number): Promise<OfertaCruda[]> {
   const porUrl = new Map<string, OfertaCruda>();
   try {
     // Un solo navegador para todas las búsquedas y páginas.

@@ -29,36 +29,36 @@ async function main() {
   // Cada fuente se activa/desactiva desde profile.yaml → fuentes.
   if (perfil.fuentes.getonboard) {
     console.log('→ GetOnBoard...');
-    crudas.push(...(await scrapeGetOnBoard(perfil.busquedas)));
+    crudas.push(...(await scrapeGetOnBoard(perfil.busquedas, dias)));
   }
   if (perfil.fuentes.computrabajo) {
     console.log('→ Computrabajo...');
-    crudas.push(...(await scrapeComputrabajo(perfil.busquedas)));
+    crudas.push(...(await scrapeComputrabajo(perfil.busquedas, dias)));
   }
   if (perfil.fuentes.chiletrabajos) {
     console.log('→ ChileTrabajos...');
-    crudas.push(...(await scrapeChileTrabajos(perfil.busquedas)));
+    crudas.push(...(await scrapeChileTrabajos(perfil.busquedas, dias)));
   }
   if (perfil.fuentes.trabajando) {
     console.log('→ Trabajando.com...');
-    crudas.push(...(await scrapeTrabajando(perfil.busquedas)));
+    crudas.push(...(await scrapeTrabajando(perfil.busquedas, dias)));
   }
   if (perfil.fuentes.trabajoorg) {
     console.log('→ Trabajo.org...');
-    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas)));
+    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias)));
   }
   if (perfil.fuentes.laborum) {
     console.log('→ Laborum...');
-    crudas.push(...(await scrapeLaborum(perfil.busquedas)));
+    crudas.push(...(await scrapeLaborum(perfil.busquedas, dias)));
   }
   if (perfil.fuentes.bebee) {
     console.log('→ beBee...');
-    crudas.push(...(await scrapeBeBee(perfil.busquedas)));
+    crudas.push(...(await scrapeBeBee(perfil.busquedas, dias)));
   }
   if (perfil.fuentes.linkedin) {
     console.log('→ LinkedIn...');
     const ubic = perfil.preferencias.ubicaciones[0] ?? 'Chile';
-    crudas.push(...(await scrapeLinkedIn(perfil.busquedas, ubic)));
+    crudas.push(...(await scrapeLinkedIn(perfil.busquedas, ubic, dias)));
   }
 
   console.log(`\n📥 ${crudas.length} ofertas encontradas en total. Filtrando...`);

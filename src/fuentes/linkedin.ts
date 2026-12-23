@@ -1,4 +1,6 @@
 import { OfertaCruda } from '../tipos';
+import { parseFechaISO } from '../fecha';
+import { paramLinkedIn } from './filtrofecha';
 
 // LinkedIn no da API abierta, pero su endpoint "jobs-guest" devuelve HTML sin login.
 // Ojo: LinkedIn limita las peticiones (puede dar 429). Por eso viene apagado por
@@ -32,8 +34,17 @@ const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
 class Error429 extends Error {}
 
 // Pide UNA página (start = 0, 25, 50...) y devuelve sus ofertas.
-async function buscarPagina(query: string, ubicacion: string, start: number): Promise<OfertaCruda[]> {
-  const url = `${BASE}?keywords=${encodeURIComponent(query)}&location=${encodeURIComponent(ubicacion)}&start=${start}`;
+async function buscarPagina(
+  query: string,
+  ubicacion: string,
+  start: number,
+  dias?: number
+): Promise<OfertaCruda[]> {
+  // f_TPR = publicadas en el último día / 7 días / 30 días (ver filtrofecha.ts).
+  const tpr = paramLinkedIn(dias);
+  const url =
+    `${BASE}?keywords=${encodeURIComponent(query)}&location=${encodeURIComponent(ubicacion)}&start=${start}` +
+    (tpr ? `&f_TPR=${tpr}` : '');
   const res = await fetch(url, {
     headers: {
       'User-Agent':
@@ -64,6 +75,8 @@ async function buscarPagina(query: string, ubicacion: string, start: number): Pr
       salario: '',
       descripcion: titulo,
       tags: [],
+      // El texto del <time> puede venir vacío; la fecha está en el atributo datetime.
+      publicada_en: parseFechaISO(t.match(/<time[^>]*datetime="([^"]+)"/)?.[1]),
     });
   }
   return ofertas;
@@ -73,12 +86,13 @@ async function buscarPagina(query: string, ubicacion: string, start: number): Pr
 // Devuelve lo que alcanzó a juntar + si nos frenaron (para no seguir insistiendo).
 async function buscarQuery(
   query: string,
-  ubicacion: string
+  ubicacion: string,
+  dias?: number
 ): Promise<{ ofertas: OfertaCruda[]; frenado: boolean }> {
   const ofertas: OfertaCruda[] = [];
   for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
     try {
-      const lote = await buscarPagina(query, ubicacion, pagina * 25);
+      const lote = await buscarPagina(query, ubicacion, pagina * 25, dias);
       if (lote.length === 0) break; // no hay más resultados
       ofertas.push(...lote);
       await pausa(1200); // respirar entre páginas para no gatillar el 429
@@ -91,10 +105,14 @@ async function buscarQuery(
   return { ofertas, frenado: false };
 }
 
-export async function scrapeLinkedIn(busquedas: string[], ubicacion = 'Chile'): Promise<OfertaCruda[]> {
+export async function scrapeLinkedIn(
+  busquedas: string[],
+  ubicacion = 'Chile',
+  dias?: number
+): Promise<OfertaCruda[]> {
   const porUrl = new Map<string, OfertaCruda>();
   for (const q of busquedas) {
-    const { ofertas, frenado } = await buscarQuery(q, ubicacion);
+    const { ofertas, frenado } = await buscarQuery(q, ubicacion, dias);
     for (const o of ofertas) porUrl.set(o.url, o);
     if (frenado) {
       // Guardamos lo que alcanzamos y dejamos de insistir para no empeorar el bloqueo.

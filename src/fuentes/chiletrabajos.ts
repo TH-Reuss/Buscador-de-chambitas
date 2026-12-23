@@ -46,7 +46,8 @@ async function buscarQuery(query: string): Promise<OfertaCruda[]> {
   });
 }
 
-export async function scrapeChileTrabajos(busquedas: string[]): Promise<OfertaCruda[]> {
+// ChileTrabajos no se filtra por fecha (su buscador ignora la palabra clave igualmente).
+export async function scrapeChileTrabajos(busquedas: string[], _dias?: number): Promise<OfertaCruda[]> {
   const porUrl = new Map<string, OfertaCruda>();
   for (const q of busquedas) {
     try {
