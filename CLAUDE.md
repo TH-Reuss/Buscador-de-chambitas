@@ -116,6 +116,10 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
 
 - `fuentes/` — un scraper por página:
   - `getonboard.ts` — API pública JSON gratis. La más confiable.
+    Pide `expand=["company","location_cities"]`: sin expandir las ciudades la API solo manda
+    ids, y `location_cities` viene como relación `{data: [...]}` (a veces vacía). La ubicación
+    sale de `ubicacionDesde()` (ciudades → si no países, + "Remoto"); `textoDesde()` nunca
+    devuelve "[object Object]". Ojo: `remote_modality: "no_remote"` contiene "remote" (`esRemoto()`).
   - `computrabajo.ts` — Playwright (selector `article.box_offer`). **Pagina** con `?p=2,3...`
     hasta `MAX_PAGINAS` (5 = ~100 por término) reusando UN navegador para todas las
     búsquedas. Sin paginar traía solo 20 por término y se perdía casi todo (una
