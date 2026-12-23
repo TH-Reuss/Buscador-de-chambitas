@@ -77,6 +77,9 @@ Para no revisar ofertas viejas, define `dias_maximos: 14` en `profile.yaml` o us
 npm run buscar -- --dias 7
 ```
 
+Si `--dias` no es un entero positivo (`abc`, `0`, `-3`, `2.5` o sin valor), `buscar`
+muestra un error y termina con código 1 sin scrapear nada.
+
 Cada página lo soporta distinto:
 
 | Página         | Filtro en la búsqueda (URL)             | Fecha de cada oferta                  |

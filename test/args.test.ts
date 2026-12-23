@@ -1,26 +1,32 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { diasArg, perfilArg, resolverDias } from '../src/args';
+import { leerDias, perfilArg, resolverDias } from '../src/args';
 
-describe('diasArg()', () => {
-  test('sin --dias devuelve undefined', () => {
-    assert.equal(diasArg([]), undefined);
-    assert.equal(diasArg(['--perfil', 'qa']), undefined);
+describe('leerDias()', () => {
+  test('sin --dias: sin filtro y sin error', () => {
+    assert.deepEqual(leerDias([]), {});
+    assert.deepEqual(leerDias(['--perfil', 'qa']), {});
   });
 
   test('acepta --dias N y --dias=N', () => {
-    assert.equal(diasArg(['--dias', '7']), 7);
-    assert.equal(diasArg(['--dias=14']), 14);
-    assert.equal(diasArg(['--perfil', 'qa', '--dias', '3']), 3);
+    assert.deepEqual(leerDias(['--dias', '7']), { dias: 7 });
+    assert.deepEqual(leerDias(['--dias=14']), { dias: 14 });
+    assert.deepEqual(leerDias(['--perfil', 'qa', '--dias', '3']), { dias: 3 });
   });
 
-  test('rechaza valores que no son enteros positivos', () => {
-    assert.equal(diasArg(['--dias', '0']), undefined);
-    assert.equal(diasArg(['--dias', '-5']), undefined);
-    assert.equal(diasArg(['--dias', 'abc']), undefined);
-    assert.equal(diasArg(['--dias', '2.5']), undefined);
-    assert.equal(diasArg(['--dias']), undefined);
-    assert.equal(diasArg(['--dias=']), undefined);
+  test('valores que no son enteros positivos dan un error explícito', () => {
+    assert.equal(leerDias(['--dias', 'abc']).error, '--dias debe ser un entero positivo (recibí "abc")');
+    assert.equal(leerDias(['--dias', '0']).error, '--dias debe ser un entero positivo (recibí "0")');
+    assert.equal(leerDias(['--dias', '-3']).error, '--dias debe ser un entero positivo (recibí "-3")');
+    assert.equal(leerDias(['--dias', '2.5']).error, '--dias debe ser un entero positivo (recibí "2.5")');
+    assert.equal(leerDias(['--dias=abc']).error, '--dias debe ser un entero positivo (recibí "abc")');
+    assert.equal(leerDias(['--dias=']).error, '--dias debe ser un entero positivo (recibí "")');
+    assert.equal(leerDias(['--dias']).error, '--dias debe ser un entero positivo (no indicaste un valor)');
+    assert.equal(leerDias(['--dias', '--perfil', 'qa']).error, '--dias debe ser un entero positivo (no indicaste un valor)');
+  });
+
+  test('un error nunca trae dias', () => {
+    assert.equal(leerDias(['--dias', '0']).dias, undefined);
   });
 });
 

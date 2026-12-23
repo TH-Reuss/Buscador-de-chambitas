@@ -148,8 +148,8 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
 
 ### Filtro por fecha de publicación
 
-`dias_maximos` (perfil) o `--dias N` (CLI, manda sobre el perfil; `diasArg()` en
-`args.ts`) → `buscar.ts` lo pasa a cada scraper (`dias?: number`) y lo deja en
+`dias_maximos` (perfil) o `--dias N` (CLI, manda sobre el perfil; `leerDias()` en
+`args.ts`, un valor inválido es error y `buscar` sale con código 1) → `buscar.ts` lo pasa a cada scraper (`dias?: number`) y lo deja en
 `perfil.dias_maximos` para `match.ts`. Sin ninguno, el comportamiento es idéntico al
 anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
 - Filtro local (`match.ts`): descarta solo ofertas CON `publicada_en` más vieja que el

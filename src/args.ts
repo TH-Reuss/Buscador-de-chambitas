@@ -28,21 +28,25 @@ export function perfilArg(argv: string[] = process.argv.slice(2)): string | unde
 }
 
 // Lee --dias N (o --dias=N): solo ofertas publicadas hace N días o menos.
-// Debe ser un entero positivo; si no, se ignora (undefined = sin filtro).
+// Debe ser un entero positivo. Si el usuario lo pidió pero el valor no sirve, se devuelve
+// un `error` (en vez de ignorarlo en silencio y buscar sin límite). Sin --dias → {}.
 //
 // Uso:  npm run buscar -- --dias 7
-export function diasArg(argv: string[] = process.argv.slice(2)): number | undefined {
-  const aEntero = (texto?: string): number | undefined => {
-    if (!texto || !/^\d+$/.test(texto.trim())) return undefined;
-    const n = Number(texto);
-    return n > 0 ? n : undefined;
+export function leerDias(argv: string[] = process.argv.slice(2)): { dias?: number; error?: string } {
+  const evaluar = (texto?: string): { dias?: number; error?: string } => {
+    if (texto === undefined || texto.startsWith('--')) {
+      return { error: '--dias debe ser un entero positivo (no indicaste un valor)' };
+    }
+    const limpio = texto.trim();
+    const n = /^\d+$/.test(limpio) ? Number(limpio) : 0;
+    return n > 0 ? { dias: n } : { error: `--dias debe ser un entero positivo (recibí "${texto}")` };
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--dias') return aEntero(argv[i + 1]);
-    if (a.startsWith('--dias=')) return aEntero(a.slice('--dias='.length));
+    if (a === '--dias') return evaluar(argv[i + 1]);
+    if (a.startsWith('--dias=')) return evaluar(a.slice('--dias='.length));
   }
-  return undefined;
+  return {};
 }
 
 // Días máximos efectivos: --dias de la línea de comandos manda sobre dias_maximos del perfil.
