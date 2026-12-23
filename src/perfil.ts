@@ -14,7 +14,8 @@ function rutaPerfil(perfil?: string): string {
 // dias_maximos debe ser un entero positivo; si no, se ignora (sin filtro por fecha).
 export function normalizarDiasMaximos(valor: unknown): number | undefined {
   if (valor === undefined || valor === null || valor === '') return undefined;
-  const n = Number(valor);
+  // Solo números o textos numéricos: `true` no debe convertirse en 1.
+  const n = typeof valor === 'number' || typeof valor === 'string' ? Number(valor) : NaN;
   if (!Number.isInteger(n) || n <= 0) {
     console.warn(`⚠️  dias_maximos="${valor}" no es un entero positivo; se ignora.`);
     return undefined;

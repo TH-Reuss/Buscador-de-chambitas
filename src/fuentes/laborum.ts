@@ -24,6 +24,56 @@ function slug(q: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+// ¿Es la línea de fecha de la tarjeta? "Actualizado hace 5 días", "Actualizado hoy",
+// "Actualizado ayer", "Publicada hace 3 días", "Publicado hoy"...
+export function esLineaFecha(texto: string): boolean {
+  return /^(actualizad[oa]|publicad[oa])\s+(hace|hoy|ayer)\b/i.test(texto.trim());
+}
+
+// Interpreta las líneas de texto de una tarjeta. Devuelve undefined si no queda nada útil.
+export function parsearTarjeta(
+  todas: string[],
+  href: string,
+  base: string
+): (OfertaCruda & { fechaTexto: string }) | undefined {
+  // "Actualizado hace N días": fecha de ÚLTIMA ACTUALIZACIÓN, no de publicación.
+  const fechaTexto = todas.find(esLineaFecha) || '';
+
+  const lineas = todas.filter(
+    (t) =>
+      // fuera: la fecha, la nota de la empresa ("4.0") y los badges sueltos
+      // ("Nuevo", "Destacado", "Postulación rápida"), que si no se colaban como título.
+      !esLineaFecha(t) &&
+      !/^\d[.,]\d$/.test(t) &&
+      !/^(nuevo|nueva|destacad[oa]|urgente|postulaci[oó]n r[aá]pida)$/i.test(t)
+  );
+  if (lineas.length === 0) return undefined;
+
+  const modalidad = lineas.find((t) => /^(remoto|h[ií]brido|presencial)$/i.test(t)) || '';
+  // La ubicación es corta y nombra una región/comuna. Pedimos poco largo para
+  // que no se cuele la descripción (que también trae comas).
+  const ubicacion =
+    lineas.find((t) => t !== modalidad && t.length < 60 && /regi[oó]n|metropolitana/i.test(t)) || 'Chile';
+  const restantes = lineas.filter((t) => t !== modalidad && t !== ubicacion);
+  const titulo = restantes[0] || '';
+  const empresa = restantes[1] && restantes[1].length < 70 ? restantes[1] : 'Empresa no informada';
+  // Algunas tarjetas destacadas traen la descripción completa: la línea más larga.
+  const descripcion = restantes.slice(1).sort((x, y) => y.length - x.length)[0] || titulo;
+
+  return {
+    fuente: 'laborum',
+    titulo,
+    empresa,
+    ubicacion,
+    remoto: /remoto|h[ií]brido/i.test(`${modalidad} ${titulo}`),
+    url: base + href,
+    salario: '',
+    descripcion: descripcion.slice(0, 3000),
+    tags: [],
+    fechaTexto,
+  };
+}
+
 async function leerPagina(page: Page, query: string, pagina: number): Promise<OfertaCruda[]> {
   const url = `${BASE}/empleos-busqueda-${slug(query)}.html` + (pagina > 1 ? `?page=${pagina}` : '');
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -31,7 +81,7 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
   // El listado se pinta con JS: le damos un respiro.
   await page.waitForTimeout(2500);
 
-  const crudas = await page.$$eval('a[href^="/empleos/"]', (anclas, base) => {
+  const crudas = await page.$$eval('a[href^="/empleos/"]', (anclas) => {
     const vistos = new Set<string>();
     const ofertas: any[] = [];
 
@@ -48,55 +98,22 @@ async function leerPagina(page: Page, query: string, pagina: number): Promise<Of
         cont = cont.parentElement;
       }
 
-      const todas = (cont?.innerText || '')
+      // Solo juntamos las líneas crudas: la interpretación (fecha, título, empresa)
+      // se hace fuera del navegador, en parsearTarjeta(), donde se puede probar.
+      const lineas = (cont?.innerText || '')
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean);
-      // "Actualizado hace N días": fecha de ÚLTIMA ACTUALIZACIÓN, no de publicación.
-      const fechaTexto = todas.find((t) => /^(actualizado|publicado)\s+hace/i.test(t)) || '';
-
-      const lineas = todas
-        // fuera: la fecha ("Actualizado hace 5 días"), la nota de la empresa ("4.0")
-        // y los badges sueltos ("Nuevo", "Destacado", "Postulación rápida"), que si
-        // no se colaban como título.
-        .filter(
-          (t) =>
-            !/^(actualizado|publicado)\s+hace/i.test(t) &&
-            !/^\d[.,]\d$/.test(t) &&
-            !/^(nuevo|nueva|destacad[oa]|urgente|postulaci[oó]n r[aá]pida)$/i.test(t)
-        );
-
-      if (lineas.length === 0) continue;
-
-      const modalidad = lineas.find((t) => /^(remoto|h[ií]brido|presencial)$/i.test(t)) || '';
-      // La ubicación es corta y nombra una región/comuna. Pedimos poco largo para
-      // que no se cuele la descripción (que también trae comas).
-      const ubicacion =
-        lineas.find((t) => t !== modalidad && t.length < 60 && /regi[oó]n|metropolitana/i.test(t)) || 'Chile';
-      const restantes = lineas.filter((t) => t !== modalidad && t !== ubicacion);
-      const titulo = restantes[0] || '';
-      const empresa = restantes[1] && restantes[1].length < 70 ? restantes[1] : 'Empresa no informada';
-      // Algunas tarjetas destacadas traen la descripción completa: la línea más larga.
-      const descripcion = restantes.slice(1).sort((x, y) => y.length - x.length)[0] || titulo;
-
-      ofertas.push({
-        fuente: 'laborum',
-        titulo,
-        empresa,
-        ubicacion,
-        remoto: /remoto|h[ií]brido/i.test(`${modalidad} ${titulo}`),
-        url: base + href,
-        salario: '',
-        descripcion: descripcion.slice(0, 3000),
-        tags: [],
-        fechaTexto,
-      });
+      ofertas.push({ href, lineas });
     }
     return ofertas;
-  }, BASE);
+  });
   // Laborum no da fecha de publicación: usamos la de actualización como APROXIMADA.
   // "Hace más de N días" se toma como N+1 días (ver parseFechaRelativa).
-  return crudas.map(({ fechaTexto, ...o }) => {
+  const tarjetas = crudas
+    .map((c: { href: string; lineas: string[] }) => parsearTarjeta(c.lineas, c.href, BASE))
+    .filter((o): o is OfertaCruda & { fechaTexto: string } => !!o);
+  return tarjetas.map(({ fechaTexto, ...o }) => {
     const publicada_en = parseFechaRelativa(fechaTexto);
     return publicada_en ? { ...o, publicada_en, fecha_aproximada: true } : o;
   });

@@ -16,4 +16,9 @@ describe('normalizarDiasMaximos()', () => {
     assert.equal(normalizarDiasMaximos(2.5), undefined);
     assert.equal(normalizarDiasMaximos('abc'), undefined);
   });
+
+  test('los booleanos no se convierten en número (true no es 1)', () => {
+    assert.equal(normalizarDiasMaximos(true), undefined);
+    assert.equal(normalizarDiasMaximos(false), undefined);
+  });
 });
