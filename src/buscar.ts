@@ -1,7 +1,7 @@
 import { cargarPerfil } from './perfil';
 import { perfilArg, diasArg, resolverDias } from './args';
 import { puntuar, aOfertaGuardable } from './match';
-import { agregarNuevas } from './store';
+import { agregarNuevas, cargar } from './store';
 import { OfertaCruda, Oferta } from './tipos';
 import { scrapeGetOnBoard } from './fuentes/getonboard';
 import { scrapeComputrabajo } from './fuentes/computrabajo';
@@ -45,7 +45,9 @@ async function main() {
   }
   if (perfil.fuentes.trabajoorg) {
     console.log('→ Trabajo.org...');
-    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias)));
+    // Solo se pide la fecha (detalle) de las ofertas que aún no están guardadas en este perfil.
+    const conocidas = new Set(cargar(nombrePerfil).map((o) => o.id));
+    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, conocidas)));
   }
   if (perfil.fuentes.laborum) {
     console.log('→ Laborum...');

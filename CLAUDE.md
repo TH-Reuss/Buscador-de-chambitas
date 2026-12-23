@@ -163,10 +163,16 @@ anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
   Con paginación: `...-busqueda-<q>.html?page=N` (verificado en vivo; `urlListado()`).
 - Fecha por fuente: GetOnBoard `published_at` (unix); LinkedIn y beBee `time[datetime]`
   (el texto puede venir vacío); Computrabajo texto relativo en `p.fs13.fc_aux`;
-  Trabajando `.date` dentro de `.result-box-container`; Trabajo.org no tiene fecha;
+  Trabajando `.date` dentro de `.result-box-container`; Trabajo.org lee `datePosted` del JSON-LD `JobPosting` en el DETALLE de cada oferta nueva (`fechaDesdeDetalle()`);
   Laborum "Actualizado hace N días" = fecha APROXIMADA (`fecha_aproximada: true`).
 - Trabajo.org: ir directo a `?fresh=N` da 429 (anti-bot); funciona disparando el click
   (por JS, la píldora está oculta) del link `a.results-filter-pill` tras buscar por formulario.
+  Si tras el filtro hay 0 tarjetas o HTTP >= 400, vuelve a los resultados sin filtrar con aviso (`elegirResultados()`).
+- Trabajo.org, fechas: las tarjetas no traen fecha. Solo para ofertas NO guardadas aún (`buscar.ts`
+  pasa el set de ids del perfil), se hace `fetch` del detalle desde la página de resultados, de a una,
+  con pausa de 2 s y tope `MAX_DETALLES` (30) por corrida. Ante 429/no-200/anti-bot/timeout se corta
+  y el resto queda sin fecha (nunca se descarta). Se hace siempre (no solo con `--dias`) porque la fecha se ve en el panel.
+  Limitación: ofertas descartadas por el perfil o duplicadas por contenido no se guardan, así que se re-piden en cada corrida (cuentan para el tope).
 - El HTML crudo puede traer espacios dobles ("Hace  2  días"): el parser normaliza.
 - En los scrapers con navegador, el texto de fecha se lee dentro de `$$eval` y se
   interpreta fuera (el código del navegador no puede importar `fecha.ts`).

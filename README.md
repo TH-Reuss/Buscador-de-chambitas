@@ -59,7 +59,7 @@ Edita **`profile.yaml`** (no necesitas tocar código):
 | Computrabajo  | Navegador | ✅ Funciona (mucha oferta en Chile).              |
 | ChileTrabajos | Navegador | ⚠️ Funciona pero su buscador es impreciso; el filtro limpia el ruido. |
 | Trabajando.com | Navegador | ✅ Funciona (oferta local en Chile).             |
-| Trabajo.org   | Navegador | ✅ Agregador con mucha oferta de todo Chile. Hay que buscar por su formulario (bloquea la URL directa). |
+| Trabajo.org   | Navegador | ✅ Agregador con mucha oferta de todo Chile. Hay que buscar por su formulario (bloquea la URL directa). La fecha se lee de la página de cada oferta nueva (~2 s extra por oferta, máx. 30 por corrida). |
 | Laborum       | Navegador | ✅ Funciona (grupo Bumeran).                      |
 | beBee         | Navegador | ✅ Agregador. Es el que trae descripciones más largas, así que matchea mejor. |
 | LinkedIn      | Web pública (endpoint jobs-guest, sin login) | ✅ Funciona y trae ofertas muy relevantes. Ojo: si lo corres muchas veces seguidas te puede dar error 429 (LinkedIn limita peticiones). Para un par de corridas al día, va bien. |
@@ -86,7 +86,7 @@ Cada página lo soporta distinto:
 | Computrabajo   | sí (1, 3, 7, 15 o 30 días)              | sí (texto relativo, "Hace 2 días")    |
 | beBee          | sí (1, 3, 7, 14 o 30 días)              | sí (exacta)                           |
 | Trabajando.com | no                                      | sí (texto relativo)                   |
-| Trabajo.org    | sí (1, 3 o 7 días)                      | no                                    |
+| Trabajo.org    | sí (1, 3 o 7 días)                      | sí, exacta (del detalle; solo ofertas nuevas, máx. 30 por corrida) |
 | Laborum        | sí (3, 4, 5, 6, 7, 15 días o 1 mes)     | aproximada (ver abajo)                |
 | ChileTrabajos  | no                                      | no                                    |
 
