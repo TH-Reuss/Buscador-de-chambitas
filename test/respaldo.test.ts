@@ -10,7 +10,6 @@ import {
   fusionar,
   sincronizar,
   sincronizarConFuncion,
-  cargarEnv,
   ClienteStorage,
 } from '../src/respaldo';
 import { Oferta } from '../src/tipos';
@@ -665,31 +664,5 @@ describe('modo Edge Function', () => {
     const r2 = await sincronizarConFuncion({ cliente: crearClienteFuncion(config, b.fn), dirBase: dir2, log: silencio });
     assert.equal(r2.perfil, 'bajado');
     assert.equal(fs.readFileSync(path.join(dir2, 'profile.yaml'), 'utf8'), 'nombre: Nube\n');
-  });
-});
-
-describe('cargarEnv()', () => {
-  test('si el .env no se puede leer, avisa en vez de callar', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'respaldo-env-'));
-    fs.writeFileSync(path.join(dir, '.env'), 'X=1', 'utf8');
-    const avisos: string[] = [];
-    cargarEnv({
-      dir,
-      cargar: () => {
-        throw new Error('EACCES: permiso denegado');
-      },
-      avisar: (m) => avisos.push(m),
-    });
-    assert.equal(avisos.length, 1);
-    assert.match(avisos[0], /EACCES/);
-  });
-
-  test('sin .env no hace nada ni avisa', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'respaldo-env-'));
-    const avisos: string[] = [];
-    let llamado = false;
-    cargarEnv({ dir, cargar: () => { llamado = true; }, avisar: (m) => avisos.push(m) });
-    assert.equal(llamado, false);
-    assert.equal(avisos.length, 0);
   });
 });

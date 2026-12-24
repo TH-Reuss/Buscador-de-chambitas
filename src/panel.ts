@@ -1,7 +1,8 @@
 import http from 'http';
 import { spawn } from 'child_process';
 import { cambiarEstado, marcarVisitada } from './store';
-import { obtenerAlmacen } from './almacen';
+import { obtenerAlmacen, textoModo } from './almacen';
+import { cargarEnv } from './env';
 import { perfilArg } from './args';
 import { Estado } from './tipos';
 import { paginaHtml } from './html';
@@ -11,6 +12,7 @@ const PUERTO = 4321;
 
 // Qué perfil sirve este panel (undefined = el default, data/ofertas.json).
 // Se elige con: npm run panel -- --perfil <nombre>
+cargarEnv();
 const PERFIL = perfilArg();
 const almacen = obtenerAlmacen(PERFIL);
 
@@ -137,6 +139,7 @@ servidor.listen(PUERTO, async () => {
   const url = `http://localhost:${PUERTO}`;
   const total = (await almacen.cargarOfertas().catch(() => [])).length;
   console.log(`\n🖥️  Panel abierto en ${url}`);
+  console.log(`   ${textoModo()}`);
   if (PERFIL) console.log(`   Perfil: ${PERFIL} (data/ofertas.${PERFIL}.json)`);
   console.log(`   ${total} ofertas en tu lista.`);
   console.log(`   (Deja esta ventana abierta mientras usas el panel. Ctrl+C para cerrar.)\n`);

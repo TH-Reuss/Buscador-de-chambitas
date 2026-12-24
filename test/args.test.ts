@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { leerDias, perfilArg, resolverDias } from '../src/args';
+import { leerDias, perfilArg, resolverDias, nombrePerfil } from '../src/args';
 
 describe('leerDias()', () => {
   test('sin --dias: sin filtro y sin error', () => {
@@ -48,5 +48,23 @@ describe('resolverDias()', () => {
   });
   test('sin ninguno no hay filtro (undefined)', () => {
     assert.equal(resolverDias(undefined, undefined), undefined);
+  });
+});
+
+describe('nombrePerfil()', () => {
+  test('sin nombre o vacío → undefined (perfil por defecto)', () => {
+    assert.equal(nombrePerfil(undefined), undefined);
+    assert.equal(nombrePerfil(''), undefined);
+    assert.equal(nombrePerfil('   '), undefined);
+  });
+
+  test('sanea el nombre', () => {
+    assert.equal(nombrePerfil(' QA '), 'qa');
+    assert.equal(nombrePerfil('../Evil/x'), 'evilx');
+  });
+
+  test('un nombre no vacío que queda vacío al sanear se rechaza', () => {
+    assert.throws(() => nombrePerfil('!!!'), /perfil/i);
+    assert.throws(() => nombrePerfil('../'), /perfil/i);
   });
 });

@@ -2,7 +2,8 @@ import { cargarPerfil } from './perfil';
 import { perfilArg, leerDias, resolverDias } from './args';
 import { puntuar, aOfertaGuardable } from './match';
 import { agregarNuevas, idsConFecha } from './store';
-import { obtenerAlmacen } from './almacen';
+import { obtenerAlmacen, textoModo } from './almacen';
+import { cargarEnv } from './env';
 import { OfertaCruda, Oferta } from './tipos';
 import { scrapeGetOnBoard } from './fuentes/getonboard';
 import { scrapeComputrabajo } from './fuentes/computrabajo';
@@ -14,6 +15,7 @@ import { scrapeBeBee } from './fuentes/bebee';
 import { scrapeLinkedIn } from './fuentes/linkedin';
 
 async function main() {
+  cargarEnv();
   // --dias inválido: error explícito antes de scrapear (el usuario pidió un límite).
   const { dias: diasCli, error: errorDias } = leerDias();
   if (errorDias) {
@@ -23,6 +25,7 @@ async function main() {
   const nombrePerfil = perfilArg();
   const perfil = await cargarPerfil(nombrePerfil);
   const almacen = obtenerAlmacen(nombrePerfil);
+  console.log(`\n${textoModo()}`);
   // --dias en la línea de comandos manda sobre dias_maximos del perfil.
   const dias = resolverDias(diasCli, perfil.dias_maximos);
   if (dias) perfil.dias_maximos = dias;

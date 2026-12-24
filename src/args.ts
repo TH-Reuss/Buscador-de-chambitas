@@ -14,6 +14,18 @@ export function sanear(nombre: string): string | undefined {
   return limpio || undefined;
 }
 
+// Nombre de perfil listo para usar. Sin nombre (o solo espacios) → undefined (perfil por
+// defecto). Un nombre que sí se dio pero queda vacío al sanear (ej. "!!!") es un error:
+// caer en silencio al perfil por defecto podría tocar los datos equivocados.
+export function nombrePerfil(perfil?: string): string | undefined {
+  if (perfil === undefined || perfil.trim() === '') return undefined;
+  const limpio = sanear(perfil);
+  if (!limpio) {
+    throw new Error(`El nombre de perfil "${perfil}" no es válido: usa letras, números, guion o guion bajo.`);
+  }
+  return limpio;
+}
+
 export function perfilArg(argv: string[] = process.argv.slice(2)): string | undefined {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];

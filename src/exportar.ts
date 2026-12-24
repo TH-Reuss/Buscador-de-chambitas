@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { obtenerAlmacen } from './almacen';
+import { cargarEnv } from './env';
 import { perfilArg } from './args';
 import { Oferta } from './tipos';
 
@@ -47,6 +48,7 @@ export function generarCsv(ofertas: Oferta[]): string {
 
 // Uso por terminal:  npm run exportar   (o  -- --perfil juan)
 async function main() {
+  cargarEnv();
   const perfil = perfilArg();
   const ofertas = await obtenerAlmacen(perfil).cargarOfertas();
   const csv = generarCsv(ofertas);
