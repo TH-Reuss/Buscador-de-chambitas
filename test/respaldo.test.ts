@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { leerConfig, crearCliente, fusionar, sincronizar, ClienteStorage } from '../src/respaldo';
+import { leerConfig, crearCliente, fusionar, sincronizar, cargarEnv, ClienteStorage } from '../src/respaldo';
 import { Oferta } from '../src/tipos';
 
 const CLAVE = 'sb_secret_SUPER_SECRETA';
@@ -122,6 +122,12 @@ describe('fusionar()', () => {
   const viejo = '2026-01-01T00:00:00.000Z';
   const nuevo = '2026-02-01T00:00:00.000Z';
 
+  test('ids repetidos en la remota quedan una sola vez (la más reciente)', () => {
+    const r = fusionar([], [oferta('b', viejo), oferta('b', nuevo, { estado: 'postulada' })]);
+    assert.equal(r.length, 1);
+    assert.equal(r[0].estado, 'postulada');
+  });
+
   test('une por id: locales primero y luego las solo remotas', () => {
     const r = fusionar([oferta('a', viejo)], [oferta('b', viejo)]);
     assert.deepEqual(r.map((o) => o.id), ['a', 'b']);
@@ -225,6 +231,33 @@ describe('sincronizar()', () => {
     assert.equal(r.ofertas.total, 2);
   });
 
+  test('si la nube cambió durante la sincronización, vuelve a fusionar antes de subir', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'data/ofertas.json', JSON.stringify([oferta('a', viejo)]));
+    const versiones = [JSON.stringify([oferta('b', viejo)]), JSON.stringify([oferta('b', viejo), oferta('c', viejo)])];
+    let subido = '';
+    const cliente: ClienteStorage = {
+      async bajar(ruta) {
+        if (ruta !== 'ofertas.json') return null;
+        return versiones.length > 1 ? versiones.shift()! : versiones[0];
+      },
+      async subir(ruta, contenido) {
+        if (ruta === 'ofertas.json') subido = contenido;
+      },
+    };
+    const r = await sincronizar({ cliente, dirBase: dir, log: silencio });
+    assert.deepEqual(JSON.parse(subido).map((o: Oferta) => o.id), ['a', 'b', 'c']);
+    assert.equal(r.ofertas.total, 3);
+  });
+
+  test('escribe el archivo local sin dejar temporales', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'data/ofertas.json', JSON.stringify([oferta('a', viejo)]));
+    const { cliente } = clienteFalso();
+    await sincronizar({ cliente, dirBase: dir, log: silencio });
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'data')), ['ofertas.json']);
+  });
+
   test('crea data/ si no existe', async () => {
     const dir = dirTemporal();
     const { cliente } = clienteFalso({ 'ofertas.json': JSON.stringify([oferta('b', viejo)]) });
@@ -290,5 +323,31 @@ describe('sincronizar()', () => {
     assert.equal(archivos.get('profile.qa.yaml'), 'nombre: QA\n');
     assert.ok(!archivos.has('ofertas.json'));
     assert.ok(!archivos.has('profile.yaml'));
+  });
+});
+
+describe('cargarEnv()', () => {
+  test('si el .env no se puede leer, avisa en vez de callar', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'respaldo-env-'));
+    fs.writeFileSync(path.join(dir, '.env'), 'X=1', 'utf8');
+    const avisos: string[] = [];
+    cargarEnv({
+      dir,
+      cargar: () => {
+        throw new Error('EACCES: permiso denegado');
+      },
+      avisar: (m) => avisos.push(m),
+    });
+    assert.equal(avisos.length, 1);
+    assert.match(avisos[0], /EACCES/);
+  });
+
+  test('sin .env no hace nada ni avisa', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'respaldo-env-'));
+    const avisos: string[] = [];
+    let llamado = false;
+    cargarEnv({ dir, cargar: () => { llamado = true; }, avisar: (m) => avisos.push(m) });
+    assert.equal(llamado, false);
+    assert.equal(avisos.length, 0);
   });
 });

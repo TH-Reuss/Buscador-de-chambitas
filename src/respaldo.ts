@@ -28,16 +28,26 @@ export function leerConfig(env: NodeJS.ProcessEnv = process.env): ConfigRespaldo
   return { url, key, bucket: (env.SUPABASE_BUCKET ?? '').trim() || 'chambitas' };
 }
 
+export interface OpcionesEnv {
+  dir?: string; // carpeta donde buscar el .env (por defecto, la actual)
+  cargar?: (ruta: string) => void; // por defecto, process.loadEnvFile
+  avisar?: (msg: string) => void;
+}
+
 // Carga el archivo .env (si existe) a process.env. Necesita Node 20.12+; en
 // Node 18 simplemente no hace nada y las variables se exportan a mano.
-// No pisa variables que ya estén definidas. Nunca lanza error.
-export function cargarEnv(): void {
+// No pisa variables que ya estén definidas. Nunca lanza error, pero si el .env
+// existe y no se pudo leer lo avisa (si no, el error parecería "faltan variables").
+export function cargarEnv(opts: OpcionesEnv = {}): void {
+  const avisar = opts.avisar ?? ((m: string) => console.warn(m));
+  const nativo = (process as any).loadEnvFile as ((ruta?: string) => void) | undefined;
+  const cargar = opts.cargar ?? (typeof nativo === 'function' ? (ruta: string) => nativo.call(process, ruta) : undefined);
+  const ruta = path.join(opts.dir ?? process.cwd(), '.env');
+  if (!cargar || !fs.existsSync(ruta)) return;
   try {
-    const cargar = (process as any).loadEnvFile as ((ruta?: string) => void) | undefined;
-    const ruta = path.join(process.cwd(), '.env');
-    if (typeof cargar === 'function' && fs.existsSync(ruta)) cargar.call(process, ruta);
-  } catch {
-    // Un .env roto no debe tumbar nada: se ignora.
+    cargar(ruta);
+  } catch (e) {
+    avisar(`⚠️  No pude leer .env: ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -86,15 +96,32 @@ function tiempo(o: Oferta): number {
 // más reciente (empate → la local). Nunca se borra nada. Orden: primero las
 // locales (reemplazadas en su lugar si gana la remota) y luego las solo remotas.
 export function fusionar(local: Oferta[], remota: Oferta[]): Oferta[] {
-  const remotaPorId = new Map(remota.map((o) => [o.id, o]));
+  // Si la remota trae un id repetido, vale la copia más reciente.
+  const remotaPorId = new Map<string, Oferta>();
+  for (const o of remota) {
+    const previa = remotaPorId.get(o.id);
+    if (!previa || tiempo(o) > tiempo(previa)) remotaPorId.set(o.id, o);
+  }
   const idsLocales = new Set(local.map((o) => o.id));
   const resultado = local.map((o) => {
     const r = remotaPorId.get(o.id);
     return r && tiempo(r) > tiempo(o) ? r : o;
   });
-  for (const o of remota) if (!idsLocales.has(o.id)) resultado.push(o);
+  for (const [id, o] of remotaPorId) if (!idsLocales.has(id)) resultado.push(o);
   return resultado;
 }
+
+// Escribe en un temporal y lo renombra: si se corta a la mitad, el archivo
+// original queda intacto (nunca un JSON truncado).
+function escribirSeguro(ruta: string, contenido: string): void {
+  const temporal = `${ruta}.${process.pid}.tmp`;
+  fs.writeFileSync(temporal, contenido, 'utf8');
+  fs.renameSync(temporal, ruta);
+}
+
+// Veces que se vuelve a mirar la nube antes de subir, por si otra máquina
+// subió algo mientras tanto.
+const MAX_REINTENTOS = 3;
 
 export interface OpcionesSincronizar {
   cliente: ClienteStorage;
@@ -133,17 +160,28 @@ export async function sincronizar(opts: OpcionesSincronizar): Promise<ResumenRes
   const rutaPerfil = path.join(base, archivoPerfil);
 
   // --- Ofertas: fusionar local + remoto y dejar el resultado en ambos lados ---
-  const remotas = parsearOfertas(await cliente.bajar(archivoOfertas), `remoto (${archivoOfertas})`);
   const locales = fs.existsSync(rutaOfertas)
     ? parsearOfertas(fs.readFileSync(rutaOfertas, 'utf8'), `local (${archivoOfertas})`)
     : [];
+  let textoRemoto = await cliente.bajar(archivoOfertas);
+  let remotas = parsearOfertas(textoRemoto, `remoto (${archivoOfertas})`);
+  let fusionadas = fusionar(locales, remotas);
+  // Antes de subir, se vuelve a mirar la nube: si otra máquina subió algo en el
+  // intertanto, se fusiona también (así no se pisan sus cambios). Queda una
+  // ventana mínima entre esta última lectura y la subida.
+  for (let i = 0; i < MAX_REINTENTOS; i++) {
+    const otraVez = await cliente.bajar(archivoOfertas);
+    if (otraVez === textoRemoto) break;
+    textoRemoto = otraVez;
+    remotas = parsearOfertas(textoRemoto, `remoto (${archivoOfertas})`);
+    fusionadas = fusionar(fusionadas, remotas);
+  }
   const idsLocales = new Set(locales.map((o) => o.id));
-  const soloRemotas = new Set(remotas.filter((o) => !idsLocales.has(o.id)).map((o) => o.id)).size;
+  const soloRemotas = fusionadas.filter((o) => !idsLocales.has(o.id)).length;
 
-  const fusionadas = fusionar(locales, remotas);
   const json = JSON.stringify(fusionadas, null, 2);
   fs.mkdirSync(path.dirname(rutaOfertas), { recursive: true });
-  fs.writeFileSync(rutaOfertas, json, 'utf8');
+  escribirSeguro(rutaOfertas, json);
   await cliente.subir(archivoOfertas, json, 'application/json');
   log(
     `Ofertas: ${locales.length} locales, ${remotas.length} en la nube → ${fusionadas.length} en total ` +
