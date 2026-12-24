@@ -151,11 +151,53 @@ perfil **no toca** las listas de los otros.
 
 > El panel usa el puerto fijo 4321, así que revisa **un perfil a la vez**.
 
+## Respaldo en la nube (opcional)
+
+Si quieres correr `buscar` agendado en otra máquina (ej. en la nube), puedes
+respaldar tus ofertas y tu perfil en **Supabase Storage** (plan gratis). Es
+totalmente opcional: sin configurarlo, nada cambia.
+
+**Configuración (una sola vez):**
+
+1. Crea un proyecto gratis en [supabase.com](https://supabase.com).
+2. En *Storage* crea un bucket **privado** llamado `chambitas`.
+3. Crea un archivo `.env` en la carpeta del proyecto con tus datos
+   (*Project Settings → API Keys*, la clave `secret` que empieza con `sb_secret_`):
+
+   ```
+   SUPABASE_URL=https://TU-PROYECTO.supabase.co
+   SUPABASE_SECRET_KEY=sb_secret_...
+   # SUPABASE_BUCKET=chambitas   (opcional, ese es el valor por defecto)
+   ```
+
+   Esa clave se salta las políticas: no la compartas. `.env` está en `.gitignore`, no se sube.
+
+> Con Node 20.12+ el `.env` se lee solo. En Node 18 exporta las variables a mano.
+
+**Uso:**
+
+```powershell
+npm run respaldo                   # perfil por defecto
+npm run respaldo -- --perfil qa    # perfil "qa"
+```
+
+Para una corrida agendada en la nube, la secuencia recomendada es:
+`npm run respaldo` → `npm run buscar` → `npm run respaldo`
+(baja lo último, busca, y sube el resultado).
+
+**Cómo se fusiona:** se unen las ofertas de ambos lados por id. Si una oferta está
+en los dos, gana la de `actualizada_en` más reciente (así no pierdes lo que
+cambiaste en el panel en otro PC). Nunca se borran ofertas. Con el `profile.yaml`
+gana el más reciente: si lo editaste en este PC se sube; si lo cambiaste en otro, se baja.
+Si se reemplaza tu perfil local, el anterior queda en `profile.yaml.bak` (por si acaso:
+la fecha de la nube es cuándo se subió, no cuándo se editó).
+
 ## Comandos
 
 ```powershell
 npm run buscar   # busca ofertas nuevas (perfil por defecto)
 npm run panel    # abre el panel para revisarlas
+npm run respaldo # (opcional) respalda/sincroniza con Supabase
 
 npm run buscar -- --perfil <nombre>   # usa profile.<nombre>.yaml
 npm run buscar -- --dias 7            # solo ofertas de los últimos 7 días

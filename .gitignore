@@ -12,4 +12,8 @@ data/*.csv
 profile.yaml
 profile.*.yaml
 !profile.example.yaml
+# Copia que deja `npm run respaldo` al reemplazar un perfil por el de la nube.
+profile*.yaml.bak
 
+# Credenciales del respaldo en la nube (Supabase) — NUNCA se suben.
+.env
