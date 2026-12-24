@@ -3,17 +3,24 @@ import path from 'path';
 import { Oferta } from './tipos';
 import { perfilArg } from './args';
 
-// Respaldo OPCIONAL en la nube (Supabase Storage). Sirve para que una corrida
+// Respaldo OPCIONAL en la nube (Supabase). Sirve para que una corrida
 // agendada en otra máquina (ej. en la nube) pueda recuperar tu lista de ofertas
 // y tu perfil, y dejarlos guardados de vuelta. Sin variables de entorno, esto
 // no se usa y el resto del proyecto funciona igual que siempre.
 //
+// Dos modos:
+//  - 'funcion': habla con la Edge Function `chambitas` usando una llave propia
+//    (CHAMBITAS_SYNC_KEY) que solo llega a esa API. Recomendado.
+//  - 'storage': habla con Supabase Storage usando la secret key del proyecto
+//    (SUPABASE_SECRET_KEY), que puede todo. Modo original.
+//
 // Solo usa `fetch` (Node 18+). Sin dependencias nuevas.
 
 export interface ConfigRespaldo {
+  modo: 'funcion' | 'storage';
   url: string;    // https://<proyecto>.supabase.co (sin barra final)
-  key: string;    // secret key del proyecto (¡nunca compartirla ni subirla!)
-  bucket: string; // bucket privado donde se guardan los archivos
+  key: string;    // funcion: CHAMBITAS_SYNC_KEY; storage: secret key (¡nunca compartirla ni subirla!)
+  bucket: string; // solo modo storage: bucket privado donde se guardan los archivos ('' en funcion)
 }
 
 export interface ClienteStorage {
@@ -24,9 +31,13 @@ export interface ClienteStorage {
 
 export function leerConfig(env: NodeJS.ProcessEnv = process.env): ConfigRespaldo | null {
   const url = (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
+  if (!url) return null;
+  // Si hay llave de la función, manda (aunque también exista la secret key).
+  const syncKey = (env.CHAMBITAS_SYNC_KEY ?? '').trim();
+  if (syncKey) return { modo: 'funcion', url, key: syncKey, bucket: '' };
   const key = (env.SUPABASE_SECRET_KEY ?? '').trim();
-  if (!url || !key) return null;
-  return { url, key, bucket: (env.SUPABASE_BUCKET ?? '').trim() || 'chambitas' };
+  if (!key) return null;
+  return { modo: 'storage', url, key, bucket: (env.SUPABASE_BUCKET ?? '').trim() || 'chambitas' };
 }
 
 export interface OpcionesEnv {
@@ -53,7 +64,7 @@ export function cargarEnv(opts: OpcionesEnv = {}): void {
 }
 
 // Cliente mínimo de Supabase Storage. `fetchFn` se puede reemplazar en los tests.
-export function crearCliente(config: ConfigRespaldo, fetchFn: typeof fetch = fetch): ClienteStorage {
+export function crearCliente(config: Omit<ConfigRespaldo, 'modo'>, fetchFn: typeof fetch = fetch): ClienteStorage {
   const codificar = (ruta: string) => ruta.split('/').map(encodeURIComponent).join('/');
   const auth = { apikey: config.key, Authorization: `Bearer ${config.key}` };
 
@@ -95,6 +106,70 @@ export function crearCliente(config: ConfigRespaldo, fetchFn: typeof fetch = fet
       if (!res.ok) throw new Error(`revisar la fecha de ${ruta} falló (HTTP ${res.status})`);
       const t = Date.parse(res.headers.get('last-modified') ?? '');
       return Number.isNaN(t) ? null : t;
+    },
+  };
+}
+
+// --- Modo Edge Function ---------------------------------------------------
+
+export interface ClienteFuncion {
+  // Manda tus ofertas y devuelve la lista completa fusionada del servidor.
+  ofertas(perfil: string, ofertas: Oferta[]): Promise<Oferta[]>;
+  // El perfil (YAML) con la misma interfaz que Storage, para reusar su lógica.
+  perfil: ClienteStorage;
+}
+
+export function crearClienteFuncion(config: ConfigRespaldo, fetchFn: typeof fetch = fetch): ClienteFuncion {
+  const base = `${config.url}/functions/v1/chambitas`;
+  const auth = { 'x-api-key': config.key };
+
+  // Mensaje de error corto, sin la llave.
+  async function fallo(accion: string, res: Response): Promise<Error> {
+    const cuerpo = (await res.text().catch(() => '')).slice(0, 200);
+    return new Error(`${accion} falló (HTTP ${res.status}): ${cuerpo}`);
+  }
+
+  // "profile.yaml" → "" (perfil por defecto); "profile.qa.yaml" → "qa".
+  function urlPerfil(archivo: string): string {
+    const m = /^profile(?:\.(.+))?\.yaml$/.exec(archivo);
+    if (!m) throw new Error(`Nombre de perfil no válido: ${archivo}`);
+    return `${base}/perfil?nombre=${encodeURIComponent(m[1] ?? '')}`;
+  }
+
+  return {
+    async ofertas(perfil, ofertas) {
+      const res = await fetchFn(`${base}/ofertas`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ perfil, ofertas }),
+      });
+      if (!res.ok) throw await fallo('sincronizar ofertas', res);
+      const datos = (await res.json().catch(() => null)) as { ofertas?: unknown } | null;
+      if (!datos || !Array.isArray(datos.ofertas)) throw new Error('La función respondió algo que no es una lista de ofertas.');
+      return datos.ofertas as Oferta[];
+    },
+    perfil: {
+      async bajar(archivo) {
+        const res = await fetchFn(urlPerfil(archivo), { headers: auth });
+        if (res.ok) return res.text();
+        if (res.status === 404) return null;
+        throw await fallo(`bajar ${archivo}`, res);
+      },
+      async subir(archivo, contenido, tipo) {
+        const res = await fetchFn(urlPerfil(archivo), {
+          method: 'PUT',
+          headers: { ...auth, 'Content-Type': tipo },
+          body: contenido,
+        });
+        if (!res.ok) throw await fallo(`subir ${archivo}`, res);
+      },
+      async modificado(archivo) {
+        const res = await fetchFn(urlPerfil(archivo), { headers: auth });
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error(`revisar la fecha de ${archivo} falló (HTTP ${res.status})`);
+        const t = Date.parse(res.headers.get('last-modified') ?? '');
+        return Number.isNaN(t) ? null : t;
+      },
     },
   };
 }
@@ -161,53 +236,14 @@ function parsearOfertas(texto: string | null, origen: string): Oferta[] {
   return datos as Oferta[];
 }
 
-export async function sincronizar(opts: OpcionesSincronizar): Promise<ResumenRespaldo> {
-  const { cliente, perfil } = opts;
-  const base = opts.dirBase ?? process.cwd();
-  const log = opts.log ?? (() => {});
-
-  // Mismos nombres por perfil que usan store.ts y perfil.ts.
-  const archivoOfertas = perfil ? `ofertas.${perfil}.json` : 'ofertas.json';
-  const archivoPerfil = perfil ? `profile.${perfil}.yaml` : 'profile.yaml';
-  const rutaOfertas = path.join(base, 'data', archivoOfertas);
-  const rutaPerfil = path.join(base, archivoPerfil);
-
-  // --- Ofertas: fusionar local + remoto y dejar el resultado en ambos lados ---
-  const locales = fs.existsSync(rutaOfertas)
-    ? parsearOfertas(fs.readFileSync(rutaOfertas, 'utf8'), `local (${archivoOfertas})`)
-    : [];
-  let textoRemoto = await cliente.bajar(archivoOfertas);
-  let remotas = parsearOfertas(textoRemoto, `remoto (${archivoOfertas})`);
-  let fusionadas = fusionar(locales, remotas);
-  // Antes de subir, se vuelve a mirar la nube: si otra máquina subió algo en el
-  // intertanto, se fusiona también (así no se pisan sus cambios). Queda una
-  // ventana mínima entre esta última lectura y la subida.
-  for (let i = 0; i < MAX_REINTENTOS; i++) {
-    const otraVez = await cliente.bajar(archivoOfertas);
-    if (otraVez === textoRemoto) break;
-    textoRemoto = otraVez;
-    remotas = parsearOfertas(textoRemoto, `remoto (${archivoOfertas})`);
-    fusionadas = fusionar(fusionadas, remotas);
-  }
-  // Justo antes de reemplazar el archivo local se vuelve a leer: si el panel o una
-  // búsqueda lo cambió mientras se esperaba a la red, esos cambios se conservan.
-  if (fs.existsSync(rutaOfertas)) {
-    const ahora = parsearOfertas(fs.readFileSync(rutaOfertas, 'utf8'), `local (${archivoOfertas})`);
-    fusionadas = fusionar(ahora, fusionadas);
-  }
-  const idsLocales = new Set(locales.map((o) => o.id));
-  const soloRemotas = fusionadas.filter((o) => !idsLocales.has(o.id)).length;
-
-  const json = JSON.stringify(fusionadas, null, 2);
-  fs.mkdirSync(path.dirname(rutaOfertas), { recursive: true });
-  escribirSeguro(rutaOfertas, json);
-  await cliente.subir(archivoOfertas, json, 'application/json');
-  log(
-    `Ofertas: ${locales.length} locales, ${remotas.length} en la nube → ${fusionadas.length} en total ` +
-      `(${soloRemotas} venían solo de la nube).`
-  );
-
-  // --- Perfil: gana el más reciente (fecha del archivo local vs. la de la nube) ---
+// Perfil: gana el más reciente. Sirve para ambos modos (Storage y Edge Function).
+async function sincronizarPerfil(
+  cliente: ClienteStorage,
+  rutaPerfil: string,
+  archivoPerfil: string,
+  log: (msg: string) => void
+): Promise<ResumenRespaldo['perfil']> {
+  // Fecha del archivo local vs. la de la nube.
   // Si solo existe en un lado, se copia al otro. Si son iguales, no se toca.
   // Si no se sabe la fecha de la nube, manda el local (como antes).
   // OJO: la fecha de la nube es cuándo se SUBIÓ, no cuándo se editó. Si editas el
@@ -242,7 +278,113 @@ export async function sincronizar(opts: OpcionesSincronizar): Promise<ResumenRes
       log(`Perfil: ${archivoPerfil} subido.`);
     }
   }
+  return estadoPerfil;
+}
 
+export async function sincronizar(opts: OpcionesSincronizar): Promise<ResumenRespaldo> {
+  const { cliente, perfil } = opts;
+  const base = opts.dirBase ?? process.cwd();
+  const log = opts.log ?? (() => {});
+
+  const { archivoOfertas, archivoPerfil, rutaOfertas, rutaPerfil } = rutasDe(base, perfil);
+
+  // --- Ofertas: fusionar local + remoto y dejar el resultado en ambos lados ---
+  const locales = leerOfertasLocales(rutaOfertas, archivoOfertas);
+  let textoRemoto = await cliente.bajar(archivoOfertas);
+  let remotas = parsearOfertas(textoRemoto, `remoto (${archivoOfertas})`);
+  let fusionadas = fusionar(locales, remotas);
+  // Antes de subir, se vuelve a mirar la nube: si otra máquina subió algo en el
+  // intertanto, se fusiona también (así no se pisan sus cambios). Queda una
+  // ventana mínima entre esta última lectura y la subida.
+  for (let i = 0; i < MAX_REINTENTOS; i++) {
+    const otraVez = await cliente.bajar(archivoOfertas);
+    if (otraVez === textoRemoto) break;
+    textoRemoto = otraVez;
+    remotas = parsearOfertas(textoRemoto, `remoto (${archivoOfertas})`);
+    fusionadas = fusionar(fusionadas, remotas);
+  }
+  // Justo antes de reemplazar el archivo local se vuelve a leer: si el panel o una
+  // búsqueda lo cambió mientras se esperaba a la red, esos cambios se conservan.
+  if (fs.existsSync(rutaOfertas)) {
+    const ahora = parsearOfertas(fs.readFileSync(rutaOfertas, 'utf8'), `local (${archivoOfertas})`);
+    fusionadas = fusionar(ahora, fusionadas);
+  }
+  const idsLocales = new Set(locales.map((o) => o.id));
+  const soloRemotas = fusionadas.filter((o) => !idsLocales.has(o.id)).length;
+
+  const json = JSON.stringify(fusionadas, null, 2);
+  fs.mkdirSync(path.dirname(rutaOfertas), { recursive: true });
+  escribirSeguro(rutaOfertas, json);
+  await cliente.subir(archivoOfertas, json, 'application/json');
+  log(
+    `Ofertas: ${locales.length} locales, ${remotas.length} en la nube → ${fusionadas.length} en total ` +
+      `(${soloRemotas} venían solo de la nube).`
+  );
+
+  const estadoPerfil = await sincronizarPerfil(cliente, rutaPerfil, archivoPerfil, log);
+
+  return {
+    ofertas: { local: locales.length, remoto: remotas.length, total: fusionadas.length, soloRemotas },
+    perfil: estadoPerfil,
+  };
+}
+
+// Nombres por perfil, los mismos que usan store.ts y perfil.ts.
+function rutasDe(base: string, perfil?: string) {
+  const archivoOfertas = perfil ? `ofertas.${perfil}.json` : 'ofertas.json';
+  const archivoPerfil = perfil ? `profile.${perfil}.yaml` : 'profile.yaml';
+  return {
+    archivoOfertas,
+    archivoPerfil,
+    rutaOfertas: path.join(base, 'data', archivoOfertas),
+    rutaPerfil: path.join(base, archivoPerfil),
+  };
+}
+
+function leerOfertasLocales(ruta: string, archivo: string): Oferta[] {
+  return fs.existsSync(ruta) ? parsearOfertas(fs.readFileSync(ruta, 'utf8'), `local (${archivo})`) : [];
+}
+
+export interface OpcionesFuncion {
+  cliente: ClienteFuncion;
+  perfil?: string;
+  dirBase?: string;
+  log?: (msg: string) => void;
+}
+
+// Igual que `sincronizar`, pero hablando con la Edge Function: el servidor
+// fusiona las ofertas (gana la más reciente, nunca borra) y devuelve la lista.
+export async function sincronizarConFuncion(opts: OpcionesFuncion): Promise<ResumenRespaldo> {
+  const { cliente, perfil } = opts;
+  const log = opts.log ?? (() => {});
+  const { archivoOfertas, archivoPerfil, rutaOfertas, rutaPerfil } = rutasDe(opts.dirBase ?? process.cwd(), perfil);
+
+  // Si el JSON local está roto, lanza aquí: no se manda ni se escribe nada.
+  const locales = leerOfertasLocales(rutaOfertas, archivoOfertas);
+  const remotas = await cliente.ofertas(perfil ?? '', locales);
+
+  // Justo antes de escribir se vuelve a leer: si el panel o una búsqueda cambió el
+  // archivo mientras se esperaba a la red, esos cambios se conservan.
+  const ahora = leerOfertasLocales(rutaOfertas, archivoOfertas);
+  let fusionadas = fusionar(ahora, remotas);
+  // Si hubo cambios locales que el servidor no vio, se le mandan (una sola vez).
+  if (JSON.stringify(ahora) !== JSON.stringify(locales)) {
+    fusionadas = fusionar(fusionadas, await cliente.ofertas(perfil ?? '', fusionadas));
+    // Se relee otra vez: lo que cambie durante este segundo envío se conserva en local
+    // (y el servidor lo recibe en la próxima sincronización).
+    fusionadas = fusionar(leerOfertasLocales(rutaOfertas, archivoOfertas), fusionadas);
+  }
+  const idsLocales = new Set(locales.map((o) => o.id));
+  const soloRemotas = fusionadas.filter((o) => !idsLocales.has(o.id)).length;
+
+  fs.mkdirSync(path.dirname(rutaOfertas), { recursive: true });
+  escribirSeguro(rutaOfertas, JSON.stringify(fusionadas, null, 2));
+  log(
+    `Ofertas: ${locales.length} locales, ${remotas.length} en la nube → ${fusionadas.length} en total ` +
+      `(${soloRemotas} venían solo de la nube).`
+  );
+
+  const estadoPerfil = await sincronizarPerfil(cliente.perfil, rutaPerfil, archivoPerfil, log);
   return {
     ofertas: { local: locales.length, remoto: remotas.length, total: fusionadas.length, soloRemotas },
     perfil: estadoPerfil,
@@ -257,15 +399,24 @@ async function main(): Promise<void> {
       '❌ Falta configurar el respaldo en la nube. Define estas variables de entorno\n' +
         '   (o ponlas en un archivo .env en esta carpeta, una por línea: NOMBRE=valor):\n' +
         '     SUPABASE_URL         → URL de tu proyecto, ej. https://xxxx.supabase.co\n' +
-        '     SUPABASE_SECRET_KEY  → secret key del proyecto\n' +
-        '   Opcional:\n' +
+        '   y UNA de estas dos llaves:\n' +
+        '     CHAMBITAS_SYNC_KEY   → (recomendada) llave de la Edge Function "chambitas";\n' +
+        '                            solo llega a esa API, no al resto del proyecto\n' +
+        '     SUPABASE_SECRET_KEY  → secret key del proyecto (modo Storage; puede todo)\n' +
+        '   Opcional (solo modo Storage):\n' +
         '     SUPABASE_BUCKET      → nombre del bucket (por defecto "chambitas")'
     );
     process.exit(1);
   }
   const perfil = perfilArg();
-  console.log(`☁️  Respaldo en Supabase${perfil ? ` (perfil: ${perfil})` : ''}...`);
-  const r = await sincronizar({ cliente: crearCliente(config), perfil, log: (m) => console.log(`   ${m}`) });
+  console.log(
+    `☁️  Respaldo en Supabase (${config.modo === 'funcion' ? 'Edge Function' : 'Storage'})${perfil ? ` (perfil: ${perfil})` : ''}...`
+  );
+  const log = (m: string) => console.log(`   ${m}`);
+  const r =
+    config.modo === 'funcion'
+      ? await sincronizarConFuncion({ cliente: crearClienteFuncion(config), perfil, log })
+      : await sincronizar({ cliente: crearCliente(config), perfil, log });
   console.log(`✅ Listo: ${r.ofertas.total} ofertas sincronizadas.`);
 }
 

@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { leerConfig, crearCliente, fusionar, sincronizar, cargarEnv, ClienteStorage } from '../src/respaldo';
+import {
+  leerConfig,
+  crearCliente,
+  crearClienteFuncion,
+  fusionar,
+  sincronizar,
+  sincronizarConFuncion,
+  cargarEnv,
+  ClienteStorage,
+} from '../src/respaldo';
 import { Oferta } from '../src/tipos';
 
 const CLAVE = 'sb_secret_SUPER_SECRETA';
@@ -45,6 +54,28 @@ describe('leerConfig()', () => {
     const base = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: CLAVE };
     assert.equal(leerConfig(base)?.bucket, 'chambitas');
     assert.equal(leerConfig({ ...base, SUPABASE_BUCKET: 'otro' })?.bucket, 'otro');
+  });
+});
+
+describe('leerConfig(): modo', () => {
+  const url = 'https://x.supabase.co';
+
+  test('con CHAMBITAS_SYNC_KEY usa la Edge Function (aunque haya secret key)', () => {
+    const c = leerConfig({ SUPABASE_URL: url + '/', CHAMBITAS_SYNC_KEY: ' llave ', SUPABASE_SECRET_KEY: CLAVE });
+    assert.equal(c?.modo, 'funcion');
+    assert.equal(c?.url, url);
+    assert.equal(c?.key, 'llave');
+  });
+
+  test('solo con SUPABASE_SECRET_KEY usa Storage', () => {
+    const c = leerConfig({ SUPABASE_URL: url, SUPABASE_SECRET_KEY: CLAVE });
+    assert.equal(c?.modo, 'storage');
+    assert.equal(c?.key, CLAVE);
+  });
+
+  test('sin URL, o sin ninguna llave, devuelve null', () => {
+    assert.equal(leerConfig({ CHAMBITAS_SYNC_KEY: 'k' }), null);
+    assert.equal(leerConfig({ SUPABASE_URL: url }), null);
   });
 });
 
@@ -416,6 +447,224 @@ describe('sincronizar()', () => {
     assert.equal(archivos.get('profile.qa.yaml'), 'nombre: QA\n');
     assert.ok(!archivos.has('ofertas.json'));
     assert.ok(!archivos.has('profile.yaml'));
+  });
+});
+
+describe('modo Edge Function', () => {
+  const LLAVE = 'llave-de-sync-secreta';
+  const config = { modo: 'funcion' as const, url: 'https://x.supabase.co', key: LLAVE, bucket: '' };
+  const BASE = 'https://x.supabase.co/functions/v1/chambitas';
+  const viejo = '2026-01-01T00:00:00.000Z';
+  const nuevo = '2026-02-01T00:00:00.000Z';
+  const silencio = () => {};
+
+  interface Llamada { url: string; init: any }
+  function fetchFalso(responder: (l: Llamada, n: number) => Response | Promise<Response>) {
+    const llamadas: Llamada[] = [];
+    const fn = (async (url: any, init: any) => {
+      const l = { url: String(url), init: init ?? {} };
+      llamadas.push(l);
+      return responder(l, llamadas.length);
+    }) as typeof fetch;
+    return { fn, llamadas };
+  }
+  const json = (cuerpo: unknown, status = 200) =>
+    new Response(JSON.stringify(cuerpo), { status, headers: { 'Content-Type': 'application/json' } });
+
+  function dirTemporal(): string {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'respaldo-fn-'));
+  }
+  function escribirLocal(dir: string, rel: string, contenido: string) {
+    const ruta = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(ruta), { recursive: true });
+    fs.writeFileSync(ruta, contenido, 'utf8');
+  }
+
+  test('ofertas: POST /ofertas con x-api-key y JSON {perfil, ofertas}; devuelve la lista del servidor', async () => {
+    const { fn, llamadas } = fetchFalso(() => json({ ofertas: [oferta('b', viejo)] }));
+    const r = await crearClienteFuncion(config, fn).ofertas('', [oferta('a', viejo)]);
+    assert.deepEqual(r.map((o) => o.id), ['b']);
+    const l = llamadas[0];
+    assert.equal(l.url, `${BASE}/ofertas`);
+    assert.equal(l.init.method, 'POST');
+    assert.equal(l.init.headers['x-api-key'], LLAVE);
+    assert.equal(l.init.headers['Content-Type'], 'application/json');
+    const cuerpo = JSON.parse(l.init.body);
+    assert.equal(cuerpo.perfil, '');
+    assert.deepEqual(cuerpo.ofertas.map((o: Oferta) => o.id), ['a']);
+  });
+
+  test('ofertas: 401 y 500 lanzan sin la llave', async () => {
+    for (const status of [401, 500]) {
+      const { fn } = fetchFalso(() => json({ error: 'malo' }, status));
+      await assert.rejects(crearClienteFuncion(config, fn).ofertas('', []), (e: Error) => {
+        assert.match(e.message, new RegExp(String(status)));
+        assert.ok(!e.message.includes(LLAVE));
+        return true;
+      });
+    }
+  });
+
+  test('ofertas: una respuesta sin lista lanza', async () => {
+    const { fn } = fetchFalso(() => json({ otra: 1 }));
+    await assert.rejects(crearClienteFuncion(config, fn).ofertas('', []));
+  });
+
+  test('perfil.bajar: GET /perfil con la llave; 200 → texto, 404 → null', async () => {
+    const { fn, llamadas } = fetchFalso(() => new Response('nombre: Yo\n', { status: 200 }));
+    assert.equal(await crearClienteFuncion(config, fn).perfil.bajar('profile.yaml'), 'nombre: Yo\n');
+    assert.equal(llamadas[0].url, `${BASE}/perfil?nombre=`);
+    assert.equal(llamadas[0].init.method ?? 'GET', 'GET');
+    assert.equal(llamadas[0].init.headers['x-api-key'], LLAVE);
+    const no = fetchFalso(() => new Response('no', { status: 404 }));
+    assert.equal(await crearClienteFuncion(config, no.fn).perfil.bajar('profile.yaml'), null);
+  });
+
+  test('perfil.bajar: otros errores lanzan sin la llave', async () => {
+    const { fn } = fetchFalso(() => new Response('boom', { status: 500 }));
+    await assert.rejects(crearClienteFuncion(config, fn).perfil.bajar('profile.yaml'), (e: Error) => {
+      assert.match(e.message, /500/);
+      assert.ok(!e.message.includes(LLAVE));
+      return true;
+    });
+  });
+
+  test('perfil.modificado: lee Last-Modified; 404 → null; otro error lanza', async () => {
+    const ok = fetchFalso(() => new Response('x', { status: 200, headers: { 'Last-Modified': 'Wed, 23 Dec 2026 10:00:00 GMT' } }));
+    assert.equal(await crearClienteFuncion(config, ok.fn).perfil.modificado('profile.yaml'), Date.parse('Wed, 23 Dec 2026 10:00:00 GMT'));
+    const no = fetchFalso(() => new Response('no', { status: 404 }));
+    assert.equal(await crearClienteFuncion(config, no.fn).perfil.modificado('profile.yaml'), null);
+    const mal = fetchFalso(() => new Response('x', { status: 401 }));
+    await assert.rejects(crearClienteFuncion(config, mal.fn).perfil.modificado('profile.yaml'), /401/);
+  });
+
+  test('perfil.subir: PUT /perfil con el YAML en el cuerpo', async () => {
+    const { fn, llamadas } = fetchFalso(() => json({ ok: true }));
+    await crearClienteFuncion(config, fn).perfil.subir('profile.yaml', 'nombre: Yo\n', 'text/yaml');
+    assert.equal(llamadas[0].url, `${BASE}/perfil?nombre=`);
+    assert.equal(llamadas[0].init.method, 'PUT');
+    assert.equal(llamadas[0].init.body, 'nombre: Yo\n');
+    assert.equal(llamadas[0].init.headers['x-api-key'], LLAVE);
+    const mal = fetchFalso(() => json({ error: 'x' }, 500));
+    await assert.rejects(crearClienteFuncion(config, mal.fn).perfil.subir('profile.yaml', 'a', 'text/yaml'), (e: Error) => {
+      assert.ok(!e.message.includes(LLAVE));
+      return true;
+    });
+  });
+
+  test('perfil: "profile.qa.yaml" se manda como nombre=qa', async () => {
+    const { fn, llamadas } = fetchFalso(() => new Response('a', { status: 200 }));
+    await crearClienteFuncion(config, fn).perfil.bajar('profile.qa.yaml');
+    assert.equal(llamadas[0].url, `${BASE}/perfil?nombre=qa`);
+  });
+
+  test('sincronizarConFuncion: fusiona la lista del servidor en el archivo local', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'data/ofertas.json', JSON.stringify([oferta('a', viejo)]));
+    const servidor = [oferta('a', nuevo, { estado: 'postulada' }), oferta('b', viejo)];
+    const { fn, llamadas } = fetchFalso((l) => (l.url.endsWith('/ofertas') ? json({ ofertas: servidor }) : new Response('no', { status: 404 })));
+    const r = await sincronizarConFuncion({ cliente: crearClienteFuncion(config, fn), dirBase: dir, log: silencio });
+    const local = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'ofertas.json'), 'utf8')) as Oferta[];
+    assert.deepEqual(local.map((o) => o.id), ['a', 'b']);
+    assert.equal(local[0].estado, 'postulada');
+    assert.deepEqual(r.ofertas, { local: 1, remoto: 2, total: 2, soloRemotas: 1 });
+    assert.equal(llamadas.filter((l) => l.url.endsWith('/ofertas')).length, 1);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'data')), ['ofertas.json']);
+  });
+
+  test('sincronizarConFuncion: perfil "qa" manda perfil=qa y usa ofertas.qa.json', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'data/ofertas.qa.json', JSON.stringify([oferta('a', viejo)]));
+    const { fn, llamadas } = fetchFalso((l) => (l.url.endsWith('/ofertas') ? json({ ofertas: [oferta('a', viejo)] }) : new Response('no', { status: 404 })));
+    await sincronizarConFuncion({ cliente: crearClienteFuncion(config, fn), perfil: 'qa', dirBase: dir, log: silencio });
+    assert.equal(JSON.parse(llamadas[0].init.body).perfil, 'qa');
+    assert.ok(fs.existsSync(path.join(dir, 'data', 'ofertas.qa.json')));
+  });
+
+  test('sincronizarConFuncion: sin archivo local manda [] y crea data/', async () => {
+    const dir = dirTemporal();
+    const { fn, llamadas } = fetchFalso((l) => (l.url.endsWith('/ofertas') ? json({ ofertas: [oferta('b', viejo)] }) : new Response('no', { status: 404 })));
+    await sincronizarConFuncion({ cliente: crearClienteFuncion(config, fn), dirBase: dir, log: silencio });
+    assert.deepEqual(JSON.parse(llamadas[0].init.body).ofertas, []);
+    assert.ok(fs.existsSync(path.join(dir, 'data', 'ofertas.json')));
+  });
+
+  test('sincronizarConFuncion: si el local cambia durante la petición, se vuelve a enviar y no se pierde', async () => {
+    const dir = dirTemporal();
+    const rutaLocal = path.join(dir, 'data', 'ofertas.json');
+    escribirLocal(dir, 'data/ofertas.json', JSON.stringify([oferta('a', viejo)]));
+    const { fn, llamadas } = fetchFalso((l, n) => {
+      if (!l.url.endsWith('/ofertas')) return new Response('no', { status: 404 });
+      if (n === 1) fs.writeFileSync(rutaLocal, JSON.stringify([oferta('a', nuevo, { estado: 'postulada' }), oferta('z', nuevo)]));
+      const enviadas = JSON.parse(l.init.body).ofertas as Oferta[];
+      return json({ ofertas: [...enviadas.filter((o) => o.id === 'a' && n > 1), oferta('b', viejo), ...enviadas.filter((o) => n > 1 && o.id === 'z')] });
+    });
+    await sincronizarConFuncion({ cliente: crearClienteFuncion(config, fn), dirBase: dir, log: silencio });
+    const posts = llamadas.filter((l) => l.url.endsWith('/ofertas'));
+    assert.equal(posts.length, 2);
+    const segundo = JSON.parse(posts[1].init.body).ofertas as Oferta[];
+    assert.deepEqual(segundo.map((o) => o.id).sort(), ['a', 'b', 'z']);
+    const local = JSON.parse(fs.readFileSync(rutaLocal, 'utf8')) as Oferta[];
+    assert.deepEqual(local.map((o) => o.id).sort(), ['a', 'b', 'z']);
+    assert.equal(local.find((o) => o.id === 'a')!.estado, 'postulada');
+  });
+
+  test('sincronizarConFuncion: un cambio local durante el segundo envío tampoco se pierde', async () => {
+    const dir = dirTemporal();
+    const rutaLocal = path.join(dir, 'data', 'ofertas.json');
+    escribirLocal(dir, 'data/ofertas.json', JSON.stringify([oferta('a', viejo)]));
+    const { fn } = fetchFalso((l, n) => {
+      if (!l.url.endsWith('/ofertas')) return new Response('no', { status: 404 });
+      const actual = JSON.parse(fs.readFileSync(rutaLocal, 'utf8')) as Oferta[];
+      if (n === 1) fs.writeFileSync(rutaLocal, JSON.stringify([...actual, oferta('z', nuevo)]));
+      if (n === 2) fs.writeFileSync(rutaLocal, JSON.stringify([...actual, oferta('y', nuevo)]));
+      return json({ ofertas: JSON.parse(l.init.body).ofertas });
+    });
+    await sincronizarConFuncion({ cliente: crearClienteFuncion(config, fn), dirBase: dir, log: silencio });
+    const local = JSON.parse(fs.readFileSync(rutaLocal, 'utf8')) as Oferta[];
+    assert.deepEqual(local.map((o) => o.id).sort(), ['a', 'y', 'z']);
+  });
+
+  test('sincronizarConFuncion: JSON local inválido lanza y no se envía nada', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'data/ofertas.json', '{roto');
+    const { fn, llamadas } = fetchFalso(() => json({ ofertas: [] }));
+    await assert.rejects(sincronizarConFuncion({ cliente: crearClienteFuncion(config, fn), dirBase: dir, log: silencio }));
+    assert.equal(llamadas.length, 0);
+    assert.equal(fs.readFileSync(path.join(dir, 'data', 'ofertas.json'), 'utf8'), '{roto');
+  });
+
+  test('sincronizarConFuncion: 401 lanza sin la llave y no toca el local', async () => {
+    const dir = dirTemporal();
+    const original = JSON.stringify([oferta('a', viejo)]);
+    escribirLocal(dir, 'data/ofertas.json', original);
+    const { fn } = fetchFalso(() => json({ error: 'unauthorized' }, 401));
+    await assert.rejects(sincronizarConFuncion({ cliente: crearClienteFuncion(config, fn), dirBase: dir, log: silencio }), (e: Error) => {
+      assert.ok(!e.message.includes(LLAVE));
+      return true;
+    });
+    assert.equal(fs.readFileSync(path.join(dir, 'data', 'ofertas.json'), 'utf8'), original);
+  });
+
+  test('sincronizarConFuncion: el perfil local más nuevo se sube con PUT; si falta local se baja', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'profile.yaml', 'nombre: Local\n');
+    const t = new Date(nuevo);
+    fs.utimesSync(path.join(dir, 'profile.yaml'), t, t);
+    const a = fetchFalso((l) => {
+      if (l.url.endsWith('/ofertas')) return json({ ofertas: [] });
+      if (l.init.method === 'PUT') return json({ ok: true });
+      return new Response('nombre: Viejo\n', { status: 200, headers: { 'Last-Modified': new Date(viejo).toUTCString() } });
+    });
+    const r = await sincronizarConFuncion({ cliente: crearClienteFuncion(config, a.fn), dirBase: dir, log: silencio });
+    assert.equal(r.perfil, 'subido');
+    assert.equal(a.llamadas.find((l) => l.init.method === 'PUT')?.init.body, 'nombre: Local\n');
+
+    const dir2 = dirTemporal();
+    const b = fetchFalso((l) => (l.url.endsWith('/ofertas') ? json({ ofertas: [] }) : new Response('nombre: Nube\n', { status: 200 })));
+    const r2 = await sincronizarConFuncion({ cliente: crearClienteFuncion(config, b.fn), dirBase: dir2, log: silencio });
+    assert.equal(r2.perfil, 'bajado');
+    assert.equal(fs.readFileSync(path.join(dir2, 'profile.yaml'), 'utf8'), 'nombre: Nube\n');
   });
 });
 
