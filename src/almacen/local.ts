@@ -7,11 +7,16 @@ import { Almacen } from './puerto';
 // Adaptador local: los mismos archivos de siempre.
 //   perfil  → <base>/profile.yaml          | <base>/profile.<x>.yaml
 //   ofertas → <base>/data/ofertas.json     | <base>/data/ofertas.<x>.json
-export function crearAlmacenLocal(perfil?: string, dirBase: string = process.cwd()): Almacen {
+export function rutasLocales(perfil?: string, dirBase: string = process.cwd()): { rutaPerfil: string; rutaOfertas: string } {
   const nombre = perfil ? sanear(perfil) : undefined;
-  const rutaPerfil = path.join(dirBase, nombre ? `profile.${nombre}.yaml` : 'profile.yaml');
-  const dirData = path.join(dirBase, 'data');
-  const rutaOfertas = path.join(dirData, nombre ? `ofertas.${nombre}.json` : 'ofertas.json');
+  return {
+    rutaPerfil: path.join(dirBase, nombre ? `profile.${nombre}.yaml` : 'profile.yaml'),
+    rutaOfertas: path.join(dirBase, 'data', nombre ? `ofertas.${nombre}.json` : 'ofertas.json'),
+  };
+}
+
+export function crearAlmacenLocal(perfil?: string, dirBase: string = process.cwd()): Almacen {
+  const { rutaPerfil, rutaOfertas } = rutasLocales(perfil, dirBase);
 
   // Escritura atómica: archivo temporal al lado y rename, para no dejar un JSON a medias.
   function escribirAtomico(ruta: string, contenido: string): void {

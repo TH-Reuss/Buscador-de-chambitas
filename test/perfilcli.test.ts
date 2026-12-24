@@ -1,0 +1,88 @@
+import { test, describe, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { leerComandoPerfil, verPerfil, guardarPerfil, validarPerfilYaml } from '../src/perfilcli';
+import { crearAlmacenLocal } from '../src/almacen/local';
+
+let dir: string;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'perfilcli-test-'));
+});
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const VALIDO = 'nombre: Ana\nbusquedas:\n  - php\nskills:\n  - PHP\n';
+
+describe('leerComandoPerfil()', () => {
+  test('ver', () => {
+    assert.deepEqual(leerComandoPerfil(['ver']), { comando: 'ver' });
+    assert.deepEqual(leerComandoPerfil(['ver', '--perfil', 'qa']), { comando: 'ver' });
+  });
+  test('guardar <archivo>, con --perfil antes o después', () => {
+    assert.deepEqual(leerComandoPerfil(['guardar', 'p.yaml']), { comando: 'guardar', archivo: 'p.yaml' });
+    assert.deepEqual(leerComandoPerfil(['--perfil', 'qa', 'guardar', 'p.yaml']), { comando: 'guardar', archivo: 'p.yaml' });
+    assert.deepEqual(leerComandoPerfil(['guardar', '--perfil=qa', 'p.yaml']), { comando: 'guardar', archivo: 'p.yaml' });
+  });
+  test('guardar sin archivo, comando desconocido o ausente → error', () => {
+    assert.ok(leerComandoPerfil(['guardar']).error);
+    assert.ok(leerComandoPerfil(['borrar']).error);
+    assert.ok(leerComandoPerfil([]).error);
+  });
+});
+
+describe('verPerfil()', () => {
+  test('devuelve el YAML guardado', async () => {
+    const a = crearAlmacenLocal(undefined, dir);
+    await a.guardarPerfilYaml(VALIDO);
+    assert.equal(await verPerfil(a), VALIDO);
+  });
+  test('sin perfil → error claro', async () => {
+    await assert.rejects(verPerfil(crearAlmacenLocal(undefined, dir)), /no hay perfil/i);
+  });
+});
+
+describe('validarPerfilYaml()', () => {
+  test('acepta un perfil razonable', () => {
+    assert.doesNotThrow(() => validarPerfilYaml(VALIDO));
+  });
+  test('rechaza YAML mal formado', () => {
+    assert.throws(() => validarPerfilYaml('nombre: [sin cerrar\n'), /YAML/);
+  });
+  test('rechaza lo que no es un mapa (texto suelto o lista)', () => {
+    assert.throws(() => validarPerfilYaml('solo texto'), /mapa|objeto|clave/i);
+    assert.throws(() => validarPerfilYaml('- a\n- b\n'), /mapa|objeto|clave/i);
+    assert.throws(() => validarPerfilYaml(''), /mapa|objeto|clave|vac/i);
+  });
+  test('rechaza busquedas/skills que no sean listas', () => {
+    assert.throws(() => validarPerfilYaml('busquedas: php\n'), /busquedas/);
+    assert.throws(() => validarPerfilYaml('skills: PHP\n'), /skills/);
+  });
+});
+
+describe('guardarPerfil()', () => {
+  test('valida y guarda por el puerto', async () => {
+    const archivo = path.join(dir, 'nuevo.yaml');
+    fs.writeFileSync(archivo, VALIDO);
+    const a = crearAlmacenLocal('qa', dir);
+    await guardarPerfil(a, archivo);
+    assert.equal(fs.readFileSync(path.join(dir, 'profile.qa.yaml'), 'utf8'), VALIDO);
+  });
+
+  test('YAML inválido: se rechaza y no se escribe nada', async () => {
+    const archivo = path.join(dir, 'malo.yaml');
+    fs.writeFileSync(archivo, 'nombre: [roto\n');
+    const a = crearAlmacenLocal(undefined, dir);
+    await a.guardarPerfilYaml(VALIDO);
+    await assert.rejects(guardarPerfil(a, archivo), /YAML/);
+    assert.equal(await a.leerPerfilYaml(), VALIDO, 'el perfil anterior queda intacto');
+  });
+
+  test('archivo inexistente → error y nada escrito', async () => {
+    const a = crearAlmacenLocal(undefined, dir);
+    await assert.rejects(guardarPerfil(a, path.join(dir, 'no-existe.yaml')), /no pude leer/i);
+    assert.equal(await a.leerPerfilYaml(), null);
+  });
+});

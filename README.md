@@ -151,77 +151,84 @@ perfil **no toca** las listas de los otros.
 
 > El panel usa el puerto fijo 4321, así que revisa **un perfil a la vez**.
 
-## Respaldo en la nube (opcional)
+## Modo de almacenamiento: local o nube
 
-Si quieres correr `buscar` agendado en otra máquina (ej. en la nube), puedes
-respaldar tus ofertas y tu perfil en **Supabase Storage** (plan gratis). Es
-totalmente opcional: sin configurarlo, nada cambia.
+El perfil y las ofertas viven en **un solo lugar**, que eliges con la variable
+`CHAMBITAS_ALMACENAMIENTO` (en tu entorno o en un archivo `.env` en la carpeta del proyecto):
 
-**Configuración (una sola vez):**
+| Valor | Dónde viven los datos |
+|---|---|
+| sin definir, o `local` | Archivos de siempre: `profile.yaml` y `data/ofertas.json` (por defecto) |
+| `nube` | Solo en Supabase (Edge Function `chambitas`); no se escriben archivos locales |
 
-1. Crea un proyecto gratis en [supabase.com](https://supabase.com).
-2. En *Storage* crea un bucket **privado** llamado `chambitas`.
-3. Crea un archivo `.env` en la carpeta del proyecto con tus datos
-   (*Project Settings → API Keys*, la clave `secret` que empieza con `sb_secret_`):
+Al iniciar, `buscar` y `panel` muestran el modo activo (`Almacenamiento: local (archivos)` o
+`nube (Supabase)`). Un valor distinto de `local`/`nube` da un error que lista los válidos.
 
-   ```
-   SUPABASE_URL=https://TU-PROYECTO.supabase.co
-   SUPABASE_SECRET_KEY=sb_secret_...
-   # SUPABASE_BUCKET=chambitas   (opcional, ese es el valor por defecto)
-   ```
-
-   Esa clave se salta las políticas: no la compartas. `.env` está en `.gitignore`, no se sube.
-
-> Con Node 20.12+ el `.env` se lee solo. En Node 18 exporta las variables a mano.
-
-### Modo Edge Function (recomendado para la nube)
-
-En vez de la `SUPABASE_SECRET_KEY` (que puede todo en tu proyecto) puedes usar una
-llave propia que **solo llega a la API de sincronización** (la Edge Function `chambitas`):
+El modo `nube` necesita estas dos variables (si falta alguna, el error te dice cuál):
 
 ```
+CHAMBITAS_ALMACENAMIENTO=nube
 SUPABASE_URL=https://TU-PROYECTO.supabase.co
 CHAMBITAS_SYNC_KEY=tu-llave-larga-y-aleatoria
 ```
 
-`CHAMBITAS_SYNC_KEY` debe ser el mismo valor que guardaste como secreto de la función
-(*Supabase → Edge Functions → Secrets*, nombre `CHAMBITAS_SYNC_KEY`). Si está definida,
-`npm run respaldo` usa este modo; si no, usa Storage con `SUPABASE_SECRET_KEY`.
-En este modo las ofertas viven en la tabla `ofertas` de Postgres (y el perfil lo guarda la función).
+`.env` está en `.gitignore`, no se sube. Con Node 20.12+ se lee solo; en Node 18 exporta
+las variables a mano. La llave nunca se imprime. **El modo nube necesita internet**: sin
+conexión, `buscar`, `panel` y los demás comandos fallan con un error claro (no se usa copia local).
 
-Preparación (una vez):
+### Preparar Supabase (una vez)
 
-1. Aplica la migración `supabase/migrations/20261224220000_ofertas.sql` (SQL Editor o `supabase db push`).
+1. Aplica las migraciones de `supabase/migrations/` (SQL Editor o `supabase db push`).
 2. Despliega la función **sin verificación JWT** (se autentica con `x-api-key`, no con JWT):
    `supabase functions deploy chambitas --no-verify-jwt`. Con JWT activo, todo responde 401.
-3. Crea el secreto `CHAMBITAS_SYNC_KEY` (ej. `openssl rand -hex 32`).
-4. Si venías del modo Storage, corre `npm run respaldo` primero **desde el PC que tiene la
-   lista completa**: así la tabla arranca con todo el historial antes de que otra máquina sincronice.
+3. Crea el secreto `CHAMBITAS_SYNC_KEY` (ej. `openssl rand -hex 32`) en *Edge Functions → Secrets*.
+   Debe ser el mismo valor que pones en tu `.env`.
 
-**Uso:**
+> **Cambio respecto al respaldo anterior:** el perfil en la nube ya no está en el bucket de
+> Storage sino en la tabla `perfiles`. Si tenías un perfil guardado **solo** en Storage,
+> vuelve a subirlo una vez desde el PC que tiene `profile.yaml`: `npm run migrar -- --a nube`.
+> `npm run respaldo` ya no existe: `migrar` lo reemplaza.
+
+### Pasar datos de un modo al otro: `npm run migrar`
+
+No necesita `CHAMBITAS_ALMACENAMIENTO` (solo `SUPABASE_URL` y `CHAMBITAS_SYNC_KEY`):
 
 ```powershell
-npm run respaldo                   # perfil por defecto
-npm run respaldo -- --perfil qa    # perfil "qa"
+npm run migrar -- --a nube                 # archivos locales → nube
+npm run migrar -- --a local                # nube → archivos locales
+npm run migrar -- --a nube --perfil qa     # solo el perfil "qa"
 ```
 
-Para una corrida agendada en la nube, la secuencia recomendada es:
-`npm run respaldo` → `npm run buscar` → `npm run respaldo`
-(baja lo último, busca, y sube el resultado).
+- **A la nube:** las ofertas se fusionan por id (gana la de `actualizada_en` más reciente) y
+  **nunca se borra nada**. El perfil se sube si no existe en la nube; si ya hay uno distinto,
+  se queda el más reciente (fecha del archivo vs. fecha de la nube). Si el local es más nuevo y
+  reemplaza al de la nube, la copia anterior queda en `profile.yaml.nube.bak`.
+- **A local:** se escriben los archivos de forma segura (sin dejar JSON a medias). Las ofertas
+  se fusionan por id (gana la más reciente; las que solo tienes en local se conservan). Antes de
+  reemplazar tu perfil o tu `data/ofertas.json` se guarda una copia `.bak` al lado.
+- Al final imprime cuántas ofertas había en cada lado.
 
-**Cómo se fusiona:** se unen las ofertas de ambos lados por id. Si una oferta está
-en los dos, gana la de `actualizada_en` más reciente (así no pierdes lo que
-cambiaste en el panel en otro PC). Nunca se borran ofertas. Con el `profile.yaml`
-gana el más reciente: si lo editaste en este PC se sube; si lo cambiaste en otro, se baja.
-Si se reemplaza tu perfil local, el anterior queda en `profile.yaml.bak` (por si acaso:
-la fecha de la nube es cuándo se subió, no cuándo se editó).
+### Leer y editar desde la terminal (funcionan en ambos modos)
+
+```powershell
+npm run listar                       # ofertas "nueva" de las últimas 24 h (TSV)
+npm run listar -- --horas 48         # otra ventana
+npm run listar -- --todas            # todas las nuevas
+npm run perfil -- ver                # imprime el perfil (YAML)
+npm run perfil -- guardar mi.yaml    # valida el YAML y lo guarda; si es inválido, no escribe nada
+```
+
+Todos aceptan `--perfil <nombre>`. `listar` solo lee: si no hay ofertas muestra el encabezado con 0.
 
 ## Comandos
 
 ```powershell
 npm run buscar   # busca ofertas nuevas (perfil por defecto)
 npm run panel    # abre el panel para revisarlas
-npm run respaldo # (opcional) respalda/sincroniza con Supabase
+npm run exportar # exporta las ofertas a data/ofertas.csv (Excel)
+npm run migrar -- --a nube|local   # pasa perfil y ofertas entre local y nube
+npm run listar   # lista las ofertas nuevas (TSV)
+npm run perfil -- ver|guardar <archivo>
 
 npm run buscar -- --perfil <nombre>   # usa profile.<nombre>.yaml
 npm run buscar -- --dias 7            # solo ofertas de los últimos 7 días

@@ -7,7 +7,9 @@
     "buscar": "ts-node src/buscar.ts",
     "panel": "ts-node src/panel.ts",
     "exportar": "ts-node src/exportar.ts",
-    "respaldo": "ts-node src/respaldo.ts",
+    "migrar": "ts-node src/migrar.ts",
+    "listar": "ts-node src/listar.ts",
+    "perfil": "ts-node src/perfilcli.ts",
     "build": "tsc",
     "test": "node --require ts-node/register --test test/*.test.ts"
   },

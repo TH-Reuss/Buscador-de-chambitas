@@ -66,3 +66,21 @@ export function leerDias(argv: string[] = process.argv.slice(2)): { dias?: numbe
 export function resolverDias(cli?: number, perfil?: number): number | undefined {
   return cli ?? perfil;
 }
+
+// Valor de una opción: "--horas 48" o "--horas=48". undefined si no está, no trae valor
+// o lo que sigue es otra opción.
+export function valorOpcion(argv: string[], nombre: string): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === nombre) {
+      const v = argv[i + 1];
+      return v === undefined || v.startsWith('--') ? undefined : v;
+    }
+    if (a.startsWith(`${nombre}=`)) return a.slice(nombre.length + 1);
+  }
+  return undefined;
+}
+
+export function tieneBandera(argv: string[], nombre: string): boolean {
+  return argv.includes(nombre);
+}

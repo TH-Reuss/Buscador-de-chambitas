@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { leerDias, perfilArg, resolverDias, nombrePerfil } from '../src/args';
+import { leerDias, perfilArg, resolverDias, nombrePerfil, valorOpcion, tieneBandera } from '../src/args';
 
 describe('leerDias()', () => {
   test('sin --dias: sin filtro y sin error', () => {
@@ -66,5 +66,23 @@ describe('nombrePerfil()', () => {
   test('un nombre no vacío que queda vacío al sanear se rechaza', () => {
     assert.throws(() => nombrePerfil('!!!'), /perfil/i);
     assert.throws(() => nombrePerfil('../'), /perfil/i);
+  });
+});
+
+describe('valorOpcion() y tieneBandera()', () => {
+  test('valorOpcion: "--x v" y "--x=v"; ausente → undefined', () => {
+    assert.equal(valorOpcion(['--horas', '48'], '--horas'), '48');
+    assert.equal(valorOpcion(['--horas=12'], '--horas'), '12');
+    assert.equal(valorOpcion(['--todas'], '--horas'), undefined);
+  });
+
+  test('valorOpcion: sin valor o seguido de otra opción → undefined', () => {
+    assert.equal(valorOpcion(['--horas'], '--horas'), undefined);
+    assert.equal(valorOpcion(['--horas', '--todas'], '--horas'), undefined);
+  });
+
+  test('tieneBandera', () => {
+    assert.equal(tieneBandera(['--todas'], '--todas'), true);
+    assert.equal(tieneBandera(['--perfil', 'qa'], '--todas'), false);
   });
 });
