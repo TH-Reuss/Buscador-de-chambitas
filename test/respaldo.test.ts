@@ -109,6 +109,13 @@ describe('crearCliente()', () => {
     assert.equal(await crearCliente(config, no).modificado('profile.yaml'), null);
   });
 
+  test('modificado: un error que no es "no existe" lanza (no se toma como "gana el local")', async () => {
+    for (const status of [401, 429, 500]) {
+      const fn = (async () => new Response(null, { status })) as typeof fetch;
+      await assert.rejects(crearCliente(config, fn).modificado('profile.yaml'), new RegExp(String(status)));
+    }
+  });
+
   test('subir: POST con auth, tipo y upsert', async () => {
     const { fn, llamadas } = fetchFalso({ status: 200, body: '{}' });
     await crearCliente(config, fn).subir('ofertas.json', '[]', 'application/json');
@@ -347,6 +354,8 @@ describe('sincronizar()', () => {
     assert.equal(archivos.get('profile.yaml'), 'nombre: Nube\n');
     assert.ok(!subidas.some((x) => x.ruta === 'profile.yaml'));
     assert.equal(r.perfil, 'bajado');
+    // El local reemplazado queda respaldado, por si era el bueno.
+    assert.equal(fs.readFileSync(path.join(dir, 'profile.yaml.bak'), 'utf8'), 'nombre: Local viejo\n');
   });
 
   test('perfil igual en ambos lados: no sube ni baja', async () => {

@@ -89,7 +89,10 @@ export function crearCliente(config: ConfigRespaldo, fetchFn: typeof fetch = fet
         `${config.url}/storage/v1/object/authenticated/${config.bucket}/${codificar(ruta)}`,
         { method: 'HEAD', headers: auth }
       );
-      if (!res.ok) return null;
+      // "No existe" (404, o 400 como en bajar) → null. Cualquier otro error se
+      // lanza: tomarlo como "no sé la fecha" haría ganar al local y pisaría la nube.
+      if (res.status === 404 || res.status === 400) return null;
+      if (!res.ok) throw new Error(`revisar la fecha de ${ruta} falló (HTTP ${res.status})`);
       const t = Date.parse(res.headers.get('last-modified') ?? '');
       return Number.isNaN(t) ? null : t;
     },
@@ -207,6 +210,9 @@ export async function sincronizar(opts: OpcionesSincronizar): Promise<ResumenRes
   // --- Perfil: gana el más reciente (fecha del archivo local vs. la de la nube) ---
   // Si solo existe en un lado, se copia al otro. Si son iguales, no se toca.
   // Si no se sabe la fecha de la nube, manda el local (como antes).
+  // OJO: la fecha de la nube es cuándo se SUBIÓ, no cuándo se editó. Si editas el
+  // perfil en dos PCs sin sincronizar entre medio, puede ganar el equivocado; por
+  // eso, antes de reemplazar un perfil local, se guarda una copia en .bak.
   let estadoPerfil: ResumenRespaldo['perfil'];
   const remoto = await cliente.bajar(archivoPerfil);
   const local = fs.existsSync(rutaPerfil) ? fs.readFileSync(rutaPerfil, 'utf8') : null;
@@ -223,6 +229,10 @@ export async function sincronizar(opts: OpcionesSincronizar): Promise<ResumenRes
       bajar = fechaNube !== null && fechaNube > fs.statSync(rutaPerfil).mtimeMs;
     }
     if (bajar) {
+      if (local !== null) {
+        fs.writeFileSync(`${rutaPerfil}.bak`, local, 'utf8');
+        log(`⚠️  Reemplacé tu ${archivoPerfil} por el de la nube; el anterior quedó en ${archivoPerfil}.bak.`);
+      }
       escribirSeguro(rutaPerfil, remoto!);
       estadoPerfil = 'bajado';
       log(`Perfil: ${archivoPerfil} bajado de la nube (era el más reciente).`);

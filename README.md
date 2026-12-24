@@ -137,6 +137,8 @@ Para una corrida agendada en la nube, la secuencia recomendada es:
 en los dos, gana la de `actualizada_en` más reciente (así no pierdes lo que
 cambiaste en el panel en otro PC). Nunca se borran ofertas. Con el `profile.yaml`
 gana el más reciente: si lo editaste en este PC se sube; si lo cambiaste en otro, se baja.
+Si se reemplaza tu perfil local, el anterior queda en `profile.yaml.bak` (por si acaso:
+la fecha de la nube es cuándo se subió, no cuándo se editó).
 
 ## Comandos
 
