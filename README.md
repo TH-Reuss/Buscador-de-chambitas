@@ -174,6 +174,21 @@ totalmente opcional: sin configurarlo, nada cambia.
 
 > Con Node 20.12+ el `.env` se lee solo. En Node 18 exporta las variables a mano.
 
+### Modo Edge Function (recomendado para la nube)
+
+En vez de la `SUPABASE_SECRET_KEY` (que puede todo en tu proyecto) puedes usar una
+llave propia que **solo llega a la API de sincronización** (la Edge Function `chambitas`):
+
+```
+SUPABASE_URL=https://TU-PROYECTO.supabase.co
+CHAMBITAS_SYNC_KEY=tu-llave-larga-y-aleatoria
+```
+
+`CHAMBITAS_SYNC_KEY` debe ser el mismo valor que guardaste como secreto de la función
+(*Supabase → Edge Functions → Secrets*, nombre `CHAMBITAS_SYNC_KEY`). Si está definida,
+`npm run respaldo` usa este modo; si no, usa Storage con `SUPABASE_SECRET_KEY`.
+En este modo las ofertas viven en la tabla `ofertas` de Postgres (y el perfil lo guarda la función).
+
 **Uso:**
 
 ```powershell
