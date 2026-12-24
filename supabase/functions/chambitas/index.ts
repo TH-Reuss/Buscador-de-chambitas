@@ -1,6 +1,8 @@
 // Edge Function "chambitas": API de sincronización del Buscador de Chambitas (uso personal).
 // Autenticación propia: header `x-api-key` = secret CHAMBITAS_SYNC_KEY (no requiere JWT).
-//   POST /chambitas/ofertas            {perfil?, ofertas: Oferta[]} → {ofertas} fusionadas (atómico, en Postgres)
+//   GET  /chambitas/ofertas?perfil=X   → {ofertas} todas las del perfil (modo nube)
+//   PUT  /chambitas/ofertas            {perfil?, ofertas: Oferta[]} → {guardadas} upsert por id (modo nube)
+//   POST /chambitas/ofertas            {perfil?, ofertas: Oferta[]} → {ofertas} fusionadas (migración/sincronización)
 //   GET  /chambitas/perfil?nombre=X    → YAML del perfil + Last-Modified (404 si no existe)
 //   PUT  /chambitas/perfil?nombre=X    cuerpo = YAML → lo guarda en la tabla perfiles
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -39,6 +41,32 @@ Deno.serve(async (req) => {
   const ruta = url.pathname.replace(/^.*\/chambitas/, '') || '/';
 
   try {
+    if (ruta === '/ofertas' && req.method === 'GET') {
+      const perfil = url.searchParams.get('perfil') ?? '';
+      if (!NOMBRE_VALIDO.test(perfil)) return json({ error: 'perfil inválido' }, 400);
+      // PostgREST corta en 1000 filas por consulta: se pide por páginas.
+      const ofertas: unknown[] = [];
+      const PAGINA = 1000;
+      for (let desde = 0; ; desde += PAGINA) {
+        const { data, error } = await admin
+          .from('ofertas').select('datos').eq('perfil', perfil).order('orden').range(desde, desde + PAGINA - 1);
+        if (error) return json({ error: `base de datos: ${error.message}` }, 500);
+        ofertas.push(...(data ?? []).map((f) => f.datos));
+        if (!data || data.length < PAGINA) break;
+      }
+      return json({ ofertas });
+    }
+
+    if (ruta === '/ofertas' && req.method === 'PUT') {
+      const cuerpo = await req.json().catch(() => null);
+      const perfil = typeof cuerpo?.perfil === 'string' ? cuerpo.perfil : '';
+      if (!NOMBRE_VALIDO.test(perfil)) return json({ error: 'perfil inválido' }, 400);
+      if (!Array.isArray(cuerpo?.ofertas)) return json({ error: 'ofertas debe ser un arreglo' }, 400);
+      const { data, error } = await admin.rpc('guardar_ofertas', { p_perfil: perfil, p_ofertas: cuerpo.ofertas });
+      if (error) return json({ error: `base de datos: ${error.message}` }, 500);
+      return json({ guardadas: data ?? 0 });
+    }
+
     if (ruta === '/ofertas' && req.method === 'POST') {
       const cuerpo = await req.json().catch(() => null);
       const perfil = typeof cuerpo?.perfil === 'string' ? cuerpo.perfil : '';
