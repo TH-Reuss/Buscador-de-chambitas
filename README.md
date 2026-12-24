@@ -175,6 +175,7 @@ CHAMBITAS_SYNC_KEY=tu-llave-larga-y-aleatoria
 `.env` está en `.gitignore`, no se sube. Con Node 20.12+ se lee solo; en Node 18 exporta
 las variables a mano. La llave nunca se imprime. **El modo nube necesita internet**: sin
 conexión, `buscar`, `panel` y los demás comandos fallan con un error claro (no se usa copia local).
+Los fallos de red, timeouts y errores 5xx/429 se reintentan hasta 3 veces (esperas de 1 s y 3 s) antes de fallar.
 
 ### Preparar Supabase (una vez)
 
@@ -206,7 +207,7 @@ npm run migrar -- --a nube --perfil qa     # solo el perfil "qa"
 - **A local:** se escriben los archivos de forma segura (sin dejar JSON a medias). Las ofertas
   se fusionan por id (gana la más reciente; las que solo tienes en local se conservan). Antes de
   reemplazar tu perfil o tu `data/ofertas.json` se guarda una copia `.bak` al lado.
-- Al final imprime cuántas ofertas había en cada lado.
+- Al final imprime cuántas ofertas había en cada lado (locales y en la nube, antes de migrar) y cuántas quedan en total.
 
 ### Leer y editar desde la terminal (funcionan en ambos modos)
 
@@ -216,6 +217,7 @@ npm run listar -- --horas 48         # otra ventana
 npm run listar -- --todas            # todas las nuevas
 npm run perfil -- ver                # imprime el perfil (YAML)
 npm run perfil -- guardar mi.yaml    # valida el YAML y lo guarda; si es inválido, no escribe nada
+                                     # (copia del anterior: .bak al lado en local; en la carpeta temporal en nube, con su ruta impresa)
 ```
 
 Todos aceptan `--perfil <nombre>`. `listar` solo lee: si no hay ofertas muestra el encabezado con 0.

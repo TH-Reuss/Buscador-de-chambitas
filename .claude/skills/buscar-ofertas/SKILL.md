@@ -24,7 +24,7 @@ Load when a scheduled (cloud) task or the user asks to run the job search: "busc
 |---|---|
 | `SUPABASE_URL` or `CHAMBITAS_SYNC_KEY` missing | STOP: report that the cloud environment needs both variables |
 | `buscar` says the profile does not exist | STOP: report it; the profile is created with the `editar-perfil` skill or `npm run migrar -- --a nube` |
-| Prompt asks for N days ("últimos 3 días") | Add `-- --dias N` |
+| Prompt asks for N days ("últimos 3 días") | Add `--dias N` |
 | Prompt names a profile | Add `--perfil <name>` |
 
 ## Execution Steps

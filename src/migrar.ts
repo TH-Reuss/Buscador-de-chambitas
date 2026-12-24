@@ -33,21 +33,37 @@ export interface ResumenMigracion {
   perfil: 'subido' | 'bajado' | 'igual' | 'sin-perfil-local' | 'sin-perfil-nube' | 'nube-mas-reciente';
 }
 
+// JSON con las claves ordenadas (a cualquier profundidad): dos ofertas iguales dan el mismo
+// texto aunque la nube las devuelva con otro orden de claves. El orden de las listas sí cuenta.
+function estable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(estable).join(',')}]`;
+  if (v !== null && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${estable(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
+}
+
 const tiempo = (o: Oferta) => {
   const t = Date.parse(o.actualizada_en);
   return Number.isNaN(t) ? -Infinity : t;
 };
 
 // Ofertas de la nube que hay que escribir en local: las que faltan, las más recientes y
-// las de empate que difieren (la nube es el origen). Las locales más nuevas se respetan.
+// las de empate que difieren de verdad (la nube es el origen). Las locales más nuevas se respetan.
 export function ofertasACopiar(local: Oferta[], nube: Oferta[]): Oferta[] {
   const porId = new Map(local.map((o) => [o.id, o]));
   return nube.filter((n) => {
     const l = porId.get(n.id);
     if (!l) return true;
     if (tiempo(n) !== tiempo(l)) return tiempo(n) > tiempo(l);
-    return JSON.stringify(n) !== JSON.stringify(l);
+    return estable(n) !== estable(l);
   });
+}
+
+// Línea final: cuántas ofertas había en cada lado antes de migrar y cuántas quedan en el destino.
+export function textoResumen(r: ResumenMigracion): string {
+  return `${r.ofertas.locales} locales, ${r.ofertas.nube} en la nube (antes de migrar); ${r.ofertas.total} en total tras migrar; perfil: ${r.perfil}.`;
 }
 
 export async function migrar(opts: OpcionesMigrar): Promise<ResumenMigracion> {
@@ -56,7 +72,7 @@ export async function migrar(opts: OpcionesMigrar): Promise<ResumenMigracion> {
   const nube = crearAlmacenNube(opts.config, opts.perfil, opts.fetchFn);
   const { rutaPerfil, rutaOfertas } = rutasLocales(opts.perfil, opts.dirBase);
   return opts.direccion === 'nube'
-    ? haciaNube(local, nube, rutaPerfil, log)
+    ? haciaNube(local, nube, rutaPerfil, log, opts.perfil)
     : haciaLocal(local, nube, rutaPerfil, rutaOfertas, log);
 }
 
@@ -64,16 +80,19 @@ async function haciaNube(
   local: ReturnType<typeof crearAlmacenLocal>,
   nube: ReturnType<typeof crearAlmacenNube>,
   rutaPerfil: string,
-  log: (m: string) => void
+  log: (m: string) => void,
+  perfilNombre?: string
 ): Promise<ResumenMigracion> {
   // Si el JSON local está roto, lanza aquí antes de hablar con la nube.
   const locales = await local.cargarOfertas();
-  let total = 0;
+  // Siempre se consulta la nube: así el resumen informa cuántas tenía de verdad antes de fusionar.
+  const antes = (await nube.cargarOfertas()).length;
+  let total = antes;
   if (locales.length > 0) {
     total = (await nube.fusionarOfertas(locales)).length;
-    log(`Ofertas: ${locales.length} locales enviadas; la nube queda con ${total}.`);
+    log(`Ofertas: ${locales.length} locales enviadas; la nube tenía ${antes} y queda con ${total}.`);
   } else {
-    log('Ofertas: no hay ofertas locales para enviar.');
+    log(`Ofertas: no hay ofertas locales para enviar (la nube tiene ${antes}).`);
   }
 
   let perfil: ResumenMigracion['perfil'];
@@ -101,11 +120,11 @@ async function haciaNube(
         log(`Perfil: tu perfil local era más reciente y reemplazó al de la nube (la copia anterior quedó en ${rutaPerfil}.nube.bak).`);
       } else {
         perfil = 'nube-mas-reciente';
-        log('Perfil: el de la nube es distinto y más reciente (o no tiene fecha); lo dejé como está. Para reemplazarlo, edítalo con npm run perfil -- guardar <archivo>.');
+        log(`Perfil: el de la nube es distinto y más reciente (o no tiene fecha); lo dejé como está. Para reemplazarlo en la nube: CHAMBITAS_ALMACENAMIENTO=nube npm run perfil -- guardar <archivo>${perfilNombre ? ` --perfil ${perfilNombre}` : ''}`);
       }
     }
   }
-  return { ofertas: { locales: locales.length, nube: total, total, escritas: 0 }, perfil };
+  return { ofertas: { locales: locales.length, nube: antes, total, escritas: 0 }, perfil };
 }
 
 async function haciaLocal(
@@ -115,12 +134,14 @@ async function haciaLocal(
   rutaOfertas: string,
   log: (m: string) => void
 ): Promise<ResumenMigracion> {
-  // Ambas lecturas primero: si algo falla, no se escribe nada.
-  const locales = await local.cargarOfertas();
+  // Primero se lee todo de la red: si algo falla, no se escribe nada.
   const remotas = await nube.cargarOfertas();
   const yamlNube = await nube.leerPerfilYaml();
   const yamlLocal = await local.leerPerfilYaml();
 
+  // Las ofertas locales se releen JUSTO antes de escribir: el panel o una búsqueda pudieron
+  // cambiarlas mientras se esperaba a la nube, y ese cambio no debe pisarse.
+  const locales = await local.cargarOfertas();
   const copiar = ofertasACopiar(locales, remotas);
   if (copiar.length > 0) {
     if (fs.existsSync(rutaOfertas)) fs.copyFileSync(rutaOfertas, `${rutaOfertas}.bak`);
@@ -159,7 +180,7 @@ async function main() {
   const config = leerConfigNube();
   console.log(`\n🚚 Migrando ${direccion === 'nube' ? 'archivos locales → nube' : 'nube → archivos locales'}${perfil ? ` (perfil: ${perfil})` : ''}...`);
   const r = await migrar({ direccion, perfil, config, log: (m) => console.log(`   ${m}`) });
-  console.log(`✅ Listo: ${r.ofertas.total} ofertas en total; perfil: ${r.perfil}.\n`);
+  console.log(`✅ Listo: ${textoResumen(r)}\n`);
 }
 
 if (require.main === module) {

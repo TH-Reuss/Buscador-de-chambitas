@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { leerComandoPerfil, verPerfil, guardarPerfil, validarPerfilYaml } from '../src/perfilcli';
+import { leerComandoPerfil, verPerfil, guardarPerfil, validarPerfilYaml, mensajeGuardado } from '../src/perfilcli';
 import { crearAlmacenLocal } from '../src/almacen/local';
 
 let dir: string;
@@ -86,3 +86,74 @@ describe('guardarPerfil()', () => {
     assert.equal(await a.leerPerfilYaml(), null);
   });
 });
+
+describe('guardarPerfil() — respaldo en modo nube', () => {
+  const ahora = () => new Date('2026-12-24T10:15:30.000Z');
+  const memoria = (previo: string | null) => {
+    let yaml = previo;
+    const a = {
+      async leerPerfilYaml() { return yaml; },
+      async guardarPerfilYaml(y: string) { yaml = y; },
+      async cargarOfertas() { return []; },
+      async guardarOfertas() {},
+    };
+    return { a, actual: () => yaml };
+  };
+
+  test('guarda una copia del perfil anterior en el tmp y devuelve su ruta', async () => {
+    const archivo = path.join(dir, 'nuevo.yaml');
+    fs.writeFileSync(archivo, VALIDO);
+    const m = memoria('nombre: Viejo\n');
+    const r = await guardarPerfil(m.a, archivo, { modo: 'nube', perfil: 'qa', dirRespaldo: dir, ahora });
+    assert.ok(r.respaldo);
+    assert.equal(path.dirname(r.respaldo!), dir);
+    assert.match(path.basename(r.respaldo!), /^chambitas-perfil-qa-.*\.yaml$/);
+    assert.equal(fs.readFileSync(r.respaldo!, 'utf8'), 'nombre: Viejo\n');
+    assert.equal(m.actual(), VALIDO);
+  });
+
+  test('perfil por defecto se llama "default"; usa os.tmpdir() si no se indica carpeta', async () => {
+    const archivo = path.join(dir, 'nuevo.yaml');
+    fs.writeFileSync(archivo, VALIDO);
+    const r = await guardarPerfil(memoria('a: 1\n').a, archivo, { modo: 'nube', ahora });
+    try {
+      assert.equal(path.dirname(r.respaldo!), os.tmpdir());
+      assert.match(path.basename(r.respaldo!), /^chambitas-perfil-default-/);
+    } finally {
+      if (r.respaldo) fs.rmSync(r.respaldo, { force: true });
+    }
+  });
+
+  test('sin perfil previo en la nube no hay respaldo', async () => {
+    const archivo = path.join(dir, 'nuevo.yaml');
+    fs.writeFileSync(archivo, VALIDO);
+    const r = await guardarPerfil(memoria(null).a, archivo, { modo: 'nube', dirRespaldo: dir, ahora });
+    assert.equal(r.respaldo, undefined);
+    assert.deepEqual(fs.readdirSync(dir), ['nuevo.yaml']);
+  });
+
+  test('YAML inválido: no se crea respaldo ni se toca la nube', async () => {
+    const archivo = path.join(dir, 'malo.yaml');
+    fs.writeFileSync(archivo, 'nombre: [roto\n');
+    const m = memoria('a: 1\n');
+    await assert.rejects(guardarPerfil(m.a, archivo, { modo: 'nube', dirRespaldo: dir, ahora }), /YAML/);
+    assert.deepEqual(fs.readdirSync(dir), ['malo.yaml']);
+    assert.equal(m.actual(), 'a: 1\n');
+  });
+
+  test('modo local: no escribe respaldo en el tmp (lo hace el adaptador con .bak)', async () => {
+    const archivo = path.join(dir, 'nuevo.yaml');
+    fs.writeFileSync(archivo, VALIDO);
+    const r = await guardarPerfil(memoria('a: 1\n').a, archivo, { modo: 'local', dirRespaldo: dir, ahora });
+    assert.equal(r.respaldo, undefined);
+    assert.deepEqual(fs.readdirSync(dir), ['nuevo.yaml']);
+  });
+});
+
+describe('mensajeGuardado()', () => {
+  test('nombra el almacén activo', () => {
+    assert.equal(mensajeGuardado({}), '✅ Perfil guardado (local: archivos).');
+    assert.equal(mensajeGuardado({ CHAMBITAS_ALMACENAMIENTO: 'nube' }), '✅ Perfil guardado (nube: Supabase).');
+  });
+});
+

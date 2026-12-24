@@ -37,6 +37,17 @@ describe('almacén local — perfil YAML', () => {
     assert.equal(await a.leerPerfilYaml(), 'nombre: Ana\n');
   });
 
+  test('al reemplazar un perfil distinto deja la copia anterior en .bak; si es idéntico o nuevo, no', async () => {
+    const a = crearAlmacenLocal(undefined, dir);
+    await a.guardarPerfilYaml('nombre: Uno\n');
+    assert.equal(fs.existsSync(path.join(dir, 'profile.yaml.bak')), false);
+    await a.guardarPerfilYaml('nombre: Uno\n');
+    assert.equal(fs.existsSync(path.join(dir, 'profile.yaml.bak')), false);
+    await a.guardarPerfilYaml('nombre: Dos\n');
+    assert.equal(fs.readFileSync(path.join(dir, 'profile.yaml.bak'), 'utf8'), 'nombre: Uno\n');
+    assert.equal(fs.readFileSync(path.join(dir, 'profile.yaml'), 'utf8'), 'nombre: Dos\n');
+  });
+
   test("perfil 'qa' usa profile.qa.yaml", async () => {
     const a = crearAlmacenLocal('qa', dir);
     await a.guardarPerfilYaml('nombre: QA\n');

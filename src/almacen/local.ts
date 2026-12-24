@@ -37,6 +37,10 @@ export function crearAlmacenLocal(perfil?: string, dirBase: string = process.cwd
       return fs.existsSync(rutaPerfil) ? fs.readFileSync(rutaPerfil, 'utf8') : null;
     },
     async guardarPerfilYaml(yaml) {
+      // Si se reemplaza un perfil distinto, la copia anterior queda al lado (.bak).
+      if (fs.existsSync(rutaPerfil) && fs.readFileSync(rutaPerfil, 'utf8') !== yaml) {
+        fs.copyFileSync(rutaPerfil, `${rutaPerfil}.bak`);
+      }
       escribirAtomico(rutaPerfil, yaml);
     },
     async cargarOfertas() {

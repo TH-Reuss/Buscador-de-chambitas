@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import type { AddressInfo } from 'net';
 import http from 'http';
-import { crearServidorPanel, contarOfertas } from '../src/panelserver';
+import { crearServidorPanel, contarOfertas, lineasInicioPanel, HOST_PANEL } from '../src/panelserver';
 import { crearAlmacenLocal } from '../src/almacen/local';
 import { Almacen } from '../src/almacen/puerto';
 import { Oferta } from '../src/tipos';
@@ -137,5 +137,93 @@ describe('contarOfertas()', () => {
     assert.equal(await contarOfertas(a, (m) => avisos.push(m)), null);
     assert.equal(avisos.length, 1);
     assert.match(avisos[0], /JSON dañado/);
+  });
+});
+
+describe('panel — mutaciones serializadas', () => {
+  // Almacén en memoria con latencia (como la nube): cargar devuelve copias, guardar hace upsert.
+  function almacenLento() {
+    let datos = [oferta('1')];
+    const pausa = () => new Promise((ok) => setTimeout(ok, 15));
+    const a: Almacen = {
+      async leerPerfilYaml() { return null; },
+      async guardarPerfilYaml() {},
+      async cargarOfertas() {
+        const copia = JSON.parse(JSON.stringify(datos)) as Oferta[];
+        await pausa();
+        return copia;
+      },
+      async guardarOfertas(cambiadas) {
+        await pausa();
+        for (const c of cambiadas) datos = datos.map((o) => (o.id === c.id ? JSON.parse(JSON.stringify(c)) : o));
+      },
+    };
+    return { a, leer: () => datos[0] };
+  }
+
+  test('dos clics simultáneos sobre la misma oferta no se pisan con una copia vieja', async () => {
+    const { a, leer } = almacenLento();
+    await levantar(a);
+    const [r1, r2] = await Promise.all([
+      post('/api/visitar', '{"id":"1","visitada":true}'),
+      post('/api/accion', '{"id":"1","estado":"guardada"}'),
+    ]);
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    // Orden de llegada: primero visitar, luego accion (que además limpia visitada). Ambos efectos deben verse.
+    assert.equal(leer().estado, 'guardada');
+    assert.equal(leer().visitada, false);
+  });
+
+  test('una mutación que falla no bloquea las siguientes', async () => {
+    const { a, leer } = almacenLento();
+    let falla = true;
+    const original = a.cargarOfertas.bind(a);
+    a.cargarOfertas = async () => {
+      if (falla) { falla = false; throw new Error('nube caída'); }
+      return original();
+    };
+    await levantar(a);
+    const [r1, r2] = await Promise.all([post('/api/accion', '{"id":"1","estado":"guardada"}'), post('/api/accion', '{"id":"1","estado":"postulada"}')]);
+    assert.equal(r1.status, 500);
+    assert.equal(r2.status, 200);
+    assert.equal(leer().estado, 'postulada');
+  });
+
+  test('las mutaciones no se solapan: cada una carga, modifica y guarda antes de que empiece la siguiente', async () => {
+    const eventos: string[] = [];
+    const base = almacenLento().a;
+    const a: Almacen = {
+      ...base,
+      async cargarOfertas() { eventos.push('cargar'); return base.cargarOfertas(); },
+      async guardarOfertas(c) { await base.guardarOfertas(c); eventos.push('guardar'); },
+    };
+    await levantar(a);
+    await Promise.all([post('/api/accion', '{"id":"1","estado":"guardada"}'), post('/api/accion', '{"id":"1","estado":"postulada"}'), post('/api/visitar', '{"id":"1","visitada":true}')]);
+    assert.deepEqual(eventos, ['cargar', 'guardar', 'cargar', 'guardar', 'cargar', 'guardar']);
+  });
+});
+
+describe('panel — arranque', () => {
+  test('escucha solo en 127.0.0.1', () => {
+    assert.equal(HOST_PANEL, '127.0.0.1');
+  });
+
+  test('lineasInicioPanel: en modo local muestra la ruta del archivo de datos', () => {
+    const l = lineasInicioPanel({ url: 'http://localhost:4321', modo: 'Almacenamiento: local (archivos)', local: true, perfil: 'qa', total: 3 }).join('\n');
+    assert.match(l, /http:\/\/localhost:4321/);
+    assert.match(l, /data\/ofertas\.qa\.json/);
+    assert.match(l, /3 ofertas/);
+  });
+
+  test('lineasInicioPanel: en modo nube NO muestra rutas de archivos', () => {
+    const l = lineasInicioPanel({ url: 'http://localhost:4321', modo: 'Almacenamiento: nube (Supabase)', local: false, perfil: 'qa', total: 3 }).join('\n');
+    assert.doesNotMatch(l, /ofertas\.qa\.json/);
+    assert.match(l, /Perfil: qa/);
+  });
+
+  test('lineasInicioPanel: total null avisa que no pudo contar', () => {
+    const l = lineasInicioPanel({ url: 'u', modo: 'm', local: true, total: null }).join('\n');
+    assert.match(l, /No pude contar/);
   });
 });

@@ -5,6 +5,9 @@ import { Estado } from './tipos';
 import { paginaHtml } from './html';
 import { generarCsv } from './exportar';
 
+// El panel solo escucha en la máquina local (la URL que se imprime sigue siendo localhost).
+export const HOST_PANEL = '127.0.0.1';
+
 const ESTADOS: Estado[] = ['nueva', 'guardada', 'postulada', 'descartada'];
 
 function enviarJson(res: http.ServerResponse, data: unknown, codigo = 200) {
@@ -56,6 +59,15 @@ const idValido = (d: Record<string, unknown>) => typeof d.id === 'string' && d.i
 
 // El servidor HTTP del panel (sin escuchar todavía). `perfil` solo cambia el nombre del CSV.
 export function crearServidorPanel(almacen: Almacen, perfil?: string): http.Server {
+  // Cola de mutaciones: cada clic carga, modifica y guarda dentro de la cola, así dos clics
+  // seguidos nunca guardan una copia vieja encima de la del otro. Un fallo no frena la cola.
+  let cola: Promise<unknown> = Promise.resolve();
+  const enCola = <T>(tarea: () => Promise<T>): Promise<T> => {
+    const r = cola.then(tarea);
+    cola = r.catch(() => {});
+    return r;
+  };
+
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
@@ -96,11 +108,12 @@ export function crearServidorPanel(almacen: Almacen, perfil?: string): http.Serv
         req,
         res,
         (d) => (idValido(d) && typeof d.visitada === 'boolean' ? { id: d.id as string, visitada: d.visitada } : 'Se necesita id (texto) y visitada (true/false)'),
-        async ({ id, visitada }) => {
-          const cambiada = marcarVisitada(await almacen.cargarOfertas(), id, visitada);
-          if (cambiada) await almacen.guardarOfertas([cambiada]);
-          enviarJson(res, { ok: !!cambiada }, cambiada ? 200 : 404);
-        }
+        ({ id, visitada }) =>
+          enCola(async () => {
+            const cambiada = marcarVisitada(await almacen.cargarOfertas(), id, visitada);
+            if (cambiada) await almacen.guardarOfertas([cambiada]);
+            enviarJson(res, { ok: !!cambiada }, cambiada ? 200 : 404);
+          })
       );
       return;
     }
@@ -111,11 +124,12 @@ export function crearServidorPanel(almacen: Almacen, perfil?: string): http.Serv
         req,
         res,
         (d) => (idValido(d) && ESTADOS.includes(d.estado as Estado) ? { id: d.id as string, estado: d.estado as Estado } : `Se necesita id (texto) y estado (${ESTADOS.join(', ')})`),
-        async ({ id, estado }) => {
-          const cambiada = cambiarEstado(await almacen.cargarOfertas(), id, estado);
-          if (cambiada) await almacen.guardarOfertas([cambiada]);
-          enviarJson(res, { ok: !!cambiada }, cambiada ? 200 : 404);
-        }
+        ({ id, estado }) =>
+          enCola(async () => {
+            const cambiada = cambiarEstado(await almacen.cargarOfertas(), id, estado);
+            if (cambiada) await almacen.guardarOfertas([cambiada]);
+            enviarJson(res, { ok: !!cambiada }, cambiada ? 200 : 404);
+          })
       );
       return;
     }
@@ -134,4 +148,13 @@ export async function contarOfertas(almacen: Almacen, avisar: (msg: string) => v
     avisar(`⚠️  No pude leer las ofertas: ${e instanceof Error ? e.message : e}`);
     return null;
   }
+}
+
+// Líneas que imprime el panel al abrir. La ruta del archivo de datos solo existe en modo local.
+export function lineasInicioPanel(o: { url: string; modo: string; local: boolean; perfil?: string; total: number | null }): string[] {
+  const lineas = ['', `🖥️  Panel abierto en ${o.url}`, `   ${o.modo}`];
+  if (o.perfil) lineas.push(`   Perfil: ${o.perfil}${o.local ? ` (data/ofertas.${o.perfil}.json)` : ''}`);
+  lineas.push(o.total === null ? `   No pude contar las ofertas (ver el aviso de arriba).` : `   ${o.total} ofertas en tu lista.`);
+  lineas.push(`   (Deja esta ventana abierta mientras usas el panel. Ctrl+C para cerrar.)`, '');
+  return lineas;
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { migrar, leerDireccion, ofertasACopiar } from '../src/migrar';
+import { migrar, leerDireccion, ofertasACopiar, textoResumen } from '../src/migrar';
 import { Oferta } from '../src/tipos';
 
 const CLAVE = 'llave-super-secreta-123';
@@ -98,7 +98,8 @@ describe('migrar → nube', () => {
     const nube = nubeFalsa();
     const r = await migrar({ direccion: 'nube', dirBase: dir, config: CONFIG, fetchFn: nube.fn, log: silencio });
     assert.equal(r.ofertas.locales, 0);
-    assert.ok(nube.llamadas.every((l) => l.ruta !== '/ofertas'));
+    // Se consulta la nube (para informar cuántas hay), pero no se le manda nada.
+    assert.ok(nube.llamadas.every((l) => l.ruta !== '/ofertas' || l.metodo === 'GET'));
   });
 
   test('JSON local roto: lanza y no hace ninguna petición', async () => {
@@ -257,6 +258,84 @@ describe('migrar → local', () => {
   });
 });
 
+describe('migrar → nube — conteos y avisos', () => {
+  test('sin ofertas locales igual informa cuántas tiene la nube (nube y total reales)', async () => {
+    const nube = nubeFalsa({ ofertas: [oferta('7'), oferta('8'), oferta('9')] });
+    const r = await migrar({ direccion: 'nube', dirBase: dir, config: CONFIG, fetchFn: nube.fn, log: silencio });
+    assert.deepEqual(r.ofertas, { locales: 0, nube: 3, total: 3, escritas: 0 });
+  });
+
+  test('con ofertas locales: "nube" es lo que había ANTES de fusionar y "total" lo que queda', async () => {
+    escribirOfertas([oferta('1'), oferta('2')]);
+    const nube = nubeFalsa({ ofertas: [oferta('2'), oferta('9')] });
+    const r = await migrar({ direccion: 'nube', dirBase: dir, config: CONFIG, fetchFn: nube.fn, log: silencio });
+    assert.deepEqual(r.ofertas, { locales: 2, nube: 2, total: 3, escritas: 0 });
+  });
+
+  test('si la nube tiene un perfil más reciente, el aviso dice cómo reemplazarlo', async () => {
+    fs.writeFileSync(rutaPerfil(), 'nombre: Local\n');
+    fs.utimesSync(rutaPerfil(), new Date('2020-01-01'), new Date('2020-01-01'));
+    const nube = nubeFalsa({ perfil: 'nombre: Nube\n', modificado: 'Wed, 01 Jan 2025 00:00:00 GMT' });
+    const lineas: string[] = [];
+    await migrar({ direccion: 'nube', dirBase: dir, config: CONFIG, fetchFn: nube.fn, log: (m) => lineas.push(m) });
+    assert.ok(lineas.some((l) => l.includes('CHAMBITAS_ALMACENAMIENTO=nube npm run perfil -- guardar <archivo>')), lineas.join('\n'));
+  });
+
+  test('textoResumen: dice cuántas había en cada lado y cuántas quedan', () => {
+    const t = textoResumen({ ofertas: { locales: 2, nube: 5, total: 6, escritas: 1 }, perfil: 'igual' });
+    assert.match(t, /2 locales/);
+    assert.match(t, /5 en la nube/);
+    assert.match(t, /6 en total/);
+    assert.match(t, /perfil: igual/);
+  });
+});
+
+describe('migrar → local — cambios locales durante la migración', () => {
+  test('si el archivo local cambia mientras se lee la nube, ese cambio no se pisa', async () => {
+    escribirOfertas([oferta('1', { actualizada_en: T0, estado: 'nueva' })]);
+    // La nube tiene una versión más nueva que la local del inicio...
+    const nube = nubeFalsa({ ofertas: [oferta('1', { actualizada_en: T1, estado: 'guardada' }), oferta('N')] });
+    const inner = nube.fn;
+    // ...pero mientras responde, el panel marca la oferta como postulada (aún más nueva).
+    const fn = (async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname.endsWith('/ofertas') && (init?.method ?? 'GET') === 'GET') {
+        escribirOfertas([oferta('1', { actualizada_en: '2026-03-01T00:00:00.000Z', estado: 'postulada' })]);
+      }
+      return inner(url, init);
+    }) as unknown as typeof fetch;
+    await migrar({ direccion: 'local', dirBase: dir, config: CONFIG, fetchFn: fn, log: silencio });
+    const r = leerJson(rutaOfertas());
+    assert.equal(r.find((o) => o.id === '1')?.estado, 'postulada');
+    assert.deepEqual(r.map((o) => o.id).sort(), ['1', 'N']);
+  });
+
+  test('el .bak guarda el archivo tal como estaba justo antes de escribir', async () => {
+    escribirOfertas([oferta('1')]);
+    const nube = nubeFalsa({ ofertas: [oferta('N')] });
+    const inner = nube.fn;
+    const cambiado = [oferta('1', { estado: 'descartada', actualizada_en: T0 })];
+    const fn = (async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname.endsWith('/ofertas')) escribirOfertas(cambiado);
+      return inner(url, init);
+    }) as unknown as typeof fetch;
+    await migrar({ direccion: 'local', dirBase: dir, config: CONFIG, fetchFn: fn, log: silencio });
+    assert.deepEqual(leerJson(rutaOfertas() + '.bak'), cambiado);
+  });
+
+  test('el total cuenta con la lista local fresca', async () => {
+    escribirOfertas([oferta('1')]);
+    const nube = nubeFalsa({ ofertas: [oferta('N')] });
+    const inner = nube.fn;
+    const fn = (async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname.endsWith('/ofertas')) escribirOfertas([oferta('1'), oferta('2')]);
+      return inner(url, init);
+    }) as unknown as typeof fetch;
+    const r = await migrar({ direccion: 'local', dirBase: dir, config: CONFIG, fetchFn: fn, log: silencio });
+    assert.equal(r.ofertas.total, 3);
+    assert.equal(r.ofertas.locales, 2);
+  });
+});
+
 describe('ofertasACopiar()', () => {
   test('toma las de la nube que faltan, son más nuevas o difieren en empate; no las más viejas ni idénticas', () => {
     const local = [oferta('1', { actualizada_en: T1 }), oferta('2', { actualizada_en: T0 }), oferta('3'), oferta('4', { actualizada_en: T0, estado: 'nueva' })];
@@ -268,5 +347,22 @@ describe('ofertasACopiar()', () => {
       oferta('5'), // falta → sí
     ];
     assert.deepEqual(ofertasACopiar(local, nube).map((o) => o.id), ['2', '4', '5']);
+  });
+
+  test('un empate idéntico con las claves en otro orden NO cuenta como diferente', () => {
+    const a = oferta('1');
+    const reordenada = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(a).reverse()))) as Oferta;
+    reordenada.tags = [];
+    assert.deepEqual(ofertasACopiar([a], [reordenada]), []);
+  });
+
+  test('la igualdad ignora el orden de claves también en objetos anidados, pero no el de las listas', () => {
+    const l = { ...oferta('1'), extra: { a: 1, b: 2 } } as Oferta;
+    const igual = { ...oferta('1'), extra: { b: 2, a: 1 } } as Oferta;
+    assert.deepEqual(ofertasACopiar([l], [igual]), []);
+    const otroOrden = { ...oferta('1'), tags: ['y', 'x'] } as Oferta;
+    const base = { ...oferta('1'), tags: ['x', 'y'] } as Oferta;
+    assert.deepEqual(ofertasACopiar([base], [otroOrden]).map((o) => o.id), ['1']);
+    assert.deepEqual(ofertasACopiar([base], [{ ...otroOrden, actualizada_en: T1 }]).map((o) => o.id), ['1']);
   });
 });

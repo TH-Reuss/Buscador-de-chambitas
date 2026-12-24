@@ -36,6 +36,11 @@ export function textoModo(env: Env = process.env): string {
   return leerModo(env) === 'nube' ? 'Almacenamiento: nube (Supabase)' : 'Almacenamiento: local (archivos)';
 }
 
+// Nombre corto del almacén activo, para confirmaciones ("local: archivos" / "nube: Supabase").
+export function nombreModo(env: Env = process.env): string {
+  return leerModo(env) === 'nube' ? 'nube: Supabase' : 'local: archivos';
+}
+
 // Punto único para obtener el almacén según el modo configurado.
 export function obtenerAlmacen(perfil?: string, env: Env = process.env): Almacen {
   return leerModo(env) === 'nube' ? crearAlmacenNube(leerConfigNube(env), perfil) : crearAlmacenLocal(perfil);

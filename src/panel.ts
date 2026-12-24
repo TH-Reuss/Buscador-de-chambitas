@@ -1,8 +1,8 @@
 import { spawn } from 'child_process';
-import { obtenerAlmacen, textoModo } from './almacen';
+import { obtenerAlmacen, textoModo, leerModo } from './almacen';
 import { cargarEnv } from './env';
 import { perfilArg } from './args';
-import { crearServidorPanel, contarOfertas } from './panelserver';
+import { crearServidorPanel, contarOfertas, lineasInicioPanel, HOST_PANEL } from './panelserver';
 
 const PUERTO = 4321;
 
@@ -43,13 +43,9 @@ servidor.on('error', (e: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-servidor.listen(PUERTO, async () => {
+servidor.listen(PUERTO, HOST_PANEL, async () => {
   const url = `http://localhost:${PUERTO}`;
   const total = await contarOfertas(almacen, console.error);
-  console.log(`\n🖥️  Panel abierto en ${url}`);
-  console.log(`   ${textoModo()}`);
-  if (PERFIL) console.log(`   Perfil: ${PERFIL} (data/ofertas.${PERFIL}.json)`);
-  console.log(total === null ? `   No pude contar las ofertas (ver el aviso de arriba).` : `   ${total} ofertas en tu lista.`);
-  console.log(`   (Deja esta ventana abierta mientras usas el panel. Ctrl+C para cerrar.)\n`);
+  for (const l of lineasInicioPanel({ url, modo: textoModo(), local: leerModo() === 'local', perfil: PERFIL, total })) console.log(l);
   abrirNavegador(url);
 });

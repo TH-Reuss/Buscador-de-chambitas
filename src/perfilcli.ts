@@ -1,8 +1,10 @@
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import yaml from 'js-yaml';
-import { obtenerAlmacen, Almacen } from './almacen';
+import { obtenerAlmacen, leerModo, nombreModo, Almacen, ModoAlmacenamiento } from './almacen';
 import { cargarEnv } from './env';
-import { perfilArg } from './args';
+import { perfilArg, nombrePerfil } from './args';
 import { parsearPerfil } from './perfil';
 
 // Ver y guardar el perfil (YAML) en el almacén activo (local o nube).
@@ -62,7 +64,16 @@ export async function verPerfil(almacen: Almacen): Promise<string> {
   return texto;
 }
 
-export async function guardarPerfil(almacen: Almacen, archivo: string): Promise<void> {
+export interface OpcionesGuardar {
+  modo?: ModoAlmacenamiento;
+  perfil?: string; // solo para nombrar el respaldo
+  dirRespaldo?: string; // por defecto os.tmpdir()
+  ahora?: () => Date;
+}
+
+// En modo nube se guarda antes una copia del perfil anterior en la carpeta temporal (el modo local
+// ya deja un .bak al lado). Devuelve la ruta de esa copia, si se hizo.
+export async function guardarPerfil(almacen: Almacen, archivo: string, opciones: OpcionesGuardar = {}): Promise<{ respaldo?: string }> {
   let texto: string;
   try {
     texto = fs.readFileSync(archivo, 'utf8');
@@ -70,7 +81,22 @@ export async function guardarPerfil(almacen: Almacen, archivo: string): Promise<
     throw new Error(`No pude leer ${archivo}: ${e instanceof Error ? e.message : e}`);
   }
   validarPerfilYaml(texto);
+  let respaldo: string | undefined;
+  if (opciones.modo === 'nube') {
+    const previo = await almacen.leerPerfilYaml();
+    if (previo !== null) {
+      const marca = (opciones.ahora?.() ?? new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+      const nombre = nombrePerfil(opciones.perfil) || 'default';
+      respaldo = path.join(opciones.dirRespaldo ?? os.tmpdir(), `chambitas-perfil-${nombre}-${marca}.yaml`);
+      fs.writeFileSync(respaldo, previo, { encoding: 'utf8', mode: 0o600 });
+    }
+  }
   await almacen.guardarPerfilYaml(texto);
+  return { respaldo };
+}
+
+export function mensajeGuardado(env: Record<string, string | undefined> = process.env): string {
+  return `✅ Perfil guardado (${nombreModo(env)}).`;
 }
 
 async function main() {
@@ -81,12 +107,14 @@ async function main() {
     console.error(`❌ ${cmd.error}`);
     process.exit(1);
   }
-  const almacen = obtenerAlmacen(perfilArg(argv));
+  const perfil = perfilArg(argv);
+  const almacen = obtenerAlmacen(perfil);
   if (cmd.comando === 'ver') {
     process.stdout.write(await verPerfil(almacen));
   } else {
-    await guardarPerfil(almacen, cmd.archivo!);
-    console.log('✅ Perfil guardado.');
+    const { respaldo } = await guardarPerfil(almacen, cmd.archivo!, { modo: leerModo(), perfil });
+    console.log(mensajeGuardado());
+    if (respaldo) console.log(`   Copia del perfil anterior: ${respaldo}`);
   }
 }
 

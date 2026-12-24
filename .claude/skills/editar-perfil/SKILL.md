@@ -37,7 +37,7 @@ Load when the user asks to change what the search looks for ("agrega Go a mis sk
 
 ## Output Contract
 
-Reply in Spanish, short: the changed lines (before → after), where it was saved (local or nube, from the command output), and that the next `npm run buscar` uses it.
+Reply in Spanish, short: the changed lines (before → after), where it was saved (local or nube, from the `✅ Perfil guardado (...)` line), the backup path if the output has a `Copia del perfil anterior:` line (cloud mode only; local mode leaves `profile*.yaml.bak` next to the file), and that the next `npm run buscar` uses it.
 
 ## References
 
