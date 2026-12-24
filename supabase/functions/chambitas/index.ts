@@ -72,7 +72,14 @@ Deno.serve(async (req) => {
 
       if (req.method === 'GET') {
         const res = await storage('GET', archivo);
-        if (res.status === 404 || res.status === 400) return json({ error: 'no existe' }, 404);
+        // Storage responde 400 con statusCode "404" en el cuerpo cuando el objeto no existe;
+        // cualquier otro 400 es un error real y no se disfraza de "no existe".
+        if (res.status === 404) return json({ error: 'no existe' }, 404);
+        if (res.status === 400) {
+          const cuerpo = await res.text();
+          if (/"statusCode"\s*:\s*"?404/.test(cuerpo) || /not.?found/i.test(cuerpo)) return json({ error: 'no existe' }, 404);
+          return json({ error: 'storage HTTP 400' }, 502);
+        }
         if (!res.ok) return json({ error: `storage HTTP ${res.status}` }, 502);
         const headers: Record<string, string> = { 'Content-Type': 'text/yaml; charset=utf-8' };
         const lm = res.headers.get('last-modified');

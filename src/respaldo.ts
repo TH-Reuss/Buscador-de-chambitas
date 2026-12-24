@@ -370,6 +370,9 @@ export async function sincronizarConFuncion(opts: OpcionesFuncion): Promise<Resu
   // Si hubo cambios locales que el servidor no vio, se le mandan (una sola vez).
   if (JSON.stringify(ahora) !== JSON.stringify(locales)) {
     fusionadas = fusionar(fusionadas, await cliente.ofertas(perfil ?? '', fusionadas));
+    // Se relee otra vez: lo que cambie durante este segundo envío se conserva en local
+    // (y el servidor lo recibe en la próxima sincronización).
+    fusionadas = fusionar(leerOfertasLocales(rutaOfertas, archivoOfertas), fusionadas);
   }
   const idsLocales = new Set(locales.map((o) => o.id));
   const soloRemotas = fusionadas.filter((o) => !idsLocales.has(o.id)).length;

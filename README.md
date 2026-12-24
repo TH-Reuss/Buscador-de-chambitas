@@ -189,6 +189,15 @@ CHAMBITAS_SYNC_KEY=tu-llave-larga-y-aleatoria
 `npm run respaldo` usa este modo; si no, usa Storage con `SUPABASE_SECRET_KEY`.
 En este modo las ofertas viven en la tabla `ofertas` de Postgres (y el perfil lo guarda la función).
 
+Preparación (una vez):
+
+1. Aplica la migración `supabase/migrations/20261224220000_ofertas.sql` (SQL Editor o `supabase db push`).
+2. Despliega la función **sin verificación JWT** (se autentica con `x-api-key`, no con JWT):
+   `supabase functions deploy chambitas --no-verify-jwt`. Con JWT activo, todo responde 401.
+3. Crea el secreto `CHAMBITAS_SYNC_KEY` (ej. `openssl rand -hex 32`).
+4. Si venías del modo Storage, corre `npm run respaldo` primero **desde el PC que tiene la
+   lista completa**: así la tabla arranca con todo el historial antes de que otra máquina sincronice.
+
 **Uso:**
 
 ```powershell

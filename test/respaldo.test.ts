@@ -609,6 +609,22 @@ describe('modo Edge Function', () => {
     assert.equal(local.find((o) => o.id === 'a')!.estado, 'postulada');
   });
 
+  test('sincronizarConFuncion: un cambio local durante el segundo envío tampoco se pierde', async () => {
+    const dir = dirTemporal();
+    const rutaLocal = path.join(dir, 'data', 'ofertas.json');
+    escribirLocal(dir, 'data/ofertas.json', JSON.stringify([oferta('a', viejo)]));
+    const { fn } = fetchFalso((l, n) => {
+      if (!l.url.endsWith('/ofertas')) return new Response('no', { status: 404 });
+      const actual = JSON.parse(fs.readFileSync(rutaLocal, 'utf8')) as Oferta[];
+      if (n === 1) fs.writeFileSync(rutaLocal, JSON.stringify([...actual, oferta('z', nuevo)]));
+      if (n === 2) fs.writeFileSync(rutaLocal, JSON.stringify([...actual, oferta('y', nuevo)]));
+      return json({ ofertas: JSON.parse(l.init.body).ofertas });
+    });
+    await sincronizarConFuncion({ cliente: crearClienteFuncion(config, fn), dirBase: dir, log: silencio });
+    const local = JSON.parse(fs.readFileSync(rutaLocal, 'utf8')) as Oferta[];
+    assert.deepEqual(local.map((o) => o.id).sort(), ['a', 'y', 'z']);
+  });
+
   test('sincronizarConFuncion: JSON local inválido lanza y no se envía nada', async () => {
     const dir = dirTemporal();
     escribirLocal(dir, 'data/ofertas.json', '{roto');
