@@ -13,3 +13,5 @@ profile.yaml
 profile.*.yaml
 !profile.example.yaml
 
+# Credenciales del respaldo en la nube (Supabase) — NUNCA se suben.
+.env
