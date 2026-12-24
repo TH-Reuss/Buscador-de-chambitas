@@ -4,7 +4,7 @@ import { generarId, claveContenido, agregarNuevas, cambiarEstado, marcarVisitada
 import { Oferta, OfertaCruda } from '../src/tipos';
 import { puntuar, aOfertaGuardable } from '../src/match';
 
-// Las funciones de store.ts son puras (sin archivos): trabajan sobre una lista y devuelven
+// Las funciones de store.ts no hacen I/O (sin archivos): trabajan sobre una lista y devuelven
 // lo que cambió. `Lista` imita al almacén: guarda la lista y aplica el upsert por id.
 class Lista {
   items: Oferta[] = [];
@@ -127,7 +127,7 @@ describe('cambiarEstado() y marcarVisitada()', () => {
     assert.equal(guardada.visitada, false, 'al decidir ya no queda pendiente de confirmar');
   });
 
-  test('devuelve false si el id no existe', () => {
+  test('devuelve undefined si el id no existe', () => {
     assert.equal(cambiarEstado(cargar(), 'noexiste', 'postulada'), undefined);
     assert.equal(marcarVisitada(cargar(), 'noexiste', true), undefined);
   });
@@ -159,7 +159,7 @@ describe('persistencia de la fecha de publicación', () => {
     assert.equal(o.fecha_aproximada, true);
   });
 
-  test('sobreviven a guardar y volver a cargar el archivo', () => {
+  test('sobreviven en la lista tras agregar y volver a leer (el ida y vuelta por archivo se prueba en almacen.test.ts)', () => {
     agregar([oferta({ url: cruda.url, publicada_en: '2026-12-20', fecha_aproximada: true })]);
     const [guardada] = cargar();
     assert.equal(guardada.publicada_en, '2026-12-20');

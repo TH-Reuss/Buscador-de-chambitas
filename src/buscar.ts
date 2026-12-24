@@ -26,6 +26,9 @@ async function main() {
   const perfil = await cargarPerfil(nombrePerfil);
   const almacen = obtenerAlmacen(nombrePerfil);
   console.log(`\n${textoModo()}`);
+  // Se carga la lista UNA vez antes de scrapear: si está dañada (o la nube no responde) falla
+  // ahora, no después de varios minutos de búsqueda.
+  const guardadasAntes = await almacen.cargarOfertas();
   // --dias en la línea de comandos manda sobre dias_maximos del perfil.
   const dias = resolverDias(diasCli, perfil.dias_maximos);
   if (dias) perfil.dias_maximos = dias;
@@ -57,7 +60,7 @@ async function main() {
   if (perfil.fuentes.trabajoorg) {
     console.log('→ Trabajo.org...');
     // Se pide la fecha (detalle) de las ofertas nuevas y de las guardadas que aún no la tienen.
-    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, idsConFecha(await almacen.cargarOfertas()))));
+    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, idsConFecha(guardadasAntes))));
   }
   if (perfil.fuentes.laborum) {
     console.log('→ Laborum...');
@@ -87,6 +90,8 @@ async function main() {
   // Ordenar por puntaje (mejores primero) antes de guardar.
   aceptadas.sort((a, b) => b.puntaje - a.puntaje);
 
+  // La lista se vuelve a leer para fusionar: el panel pudo cambiar estados mientras se
+  // buscaba, y guardar encima de una copia vieja los pisaría.
   const { agregadas, total, duplicadas, fechasCompletadas, cambiadas } = agregarNuevas(
     await almacen.cargarOfertas(),
     aceptadas

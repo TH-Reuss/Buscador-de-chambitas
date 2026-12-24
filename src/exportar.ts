@@ -46,16 +46,22 @@ export function generarCsv(ofertas: Oferta[]): string {
   return '﻿' + lineas.join('\r\n');
 }
 
+// Escribe el CSV en <dirBase>/data/ (creando la carpeta si falta: un checkout nuevo no la tiene).
+export function escribirCsv(ofertas: Oferta[], perfil?: string, dirBase: string = process.cwd()): { ruta: string; cuantas: number } {
+  const csv = generarCsv(ofertas);
+  const nombre = perfil ? `ofertas.${perfil}.csv` : 'ofertas.csv';
+  const ruta = path.join(dirBase, 'data', nombre);
+  fs.mkdirSync(path.dirname(ruta), { recursive: true });
+  fs.writeFileSync(ruta, csv, 'utf8');
+  return { ruta, cuantas: csv.split('\r\n').length - 1 }; // menos la cabecera
+}
+
 // Uso por terminal:  npm run exportar   (o  -- --perfil juan)
 async function main() {
   cargarEnv();
   const perfil = perfilArg();
   const ofertas = await obtenerAlmacen(perfil).cargarOfertas();
-  const csv = generarCsv(ofertas);
-  const nombre = perfil ? `ofertas.${perfil}.csv` : 'ofertas.csv';
-  const ruta = path.join(process.cwd(), 'data', nombre);
-  fs.writeFileSync(ruta, csv, 'utf8');
-  const cuantas = csv.split('\r\n').length - 1; // menos la cabecera
+  const { ruta, cuantas } = escribirCsv(ofertas, perfil);
   console.log(`\n📊 Exportadas ${cuantas} ofertas a:`);
   console.log(`   ${ruta}`);
   console.log(`   Ábrelo con Excel (doble clic). Descartadas no se incluyen.\n`);

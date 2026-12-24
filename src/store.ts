@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import { Oferta, Estado } from './tipos';
 
-// Lógica pura sobre listas de ofertas. Nada de archivos acá: quién las guarda es el
+// Lógica sobre listas de ofertas, sin I/O (nada de archivos ni red). Ojo: no es pura en el
+// sentido estricto: modifica en el lugar las ofertas que recibe. Quién las guarda es el
 // almacén (src/almacen/), que recibe solo las ofertas que cambiaron.
 
 // ID estable a partir de la fuente + URL, para detectar duplicados entre corridas.

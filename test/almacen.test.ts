@@ -44,6 +44,17 @@ describe('almacén local — perfil YAML', () => {
     assert.equal(await crearAlmacenLocal(undefined, dir).leerPerfilYaml(), null);
   });
 
+  test('un nombre no vacío que queda vacío al sanear se rechaza (no cae al perfil por defecto)', () => {
+    assert.throws(() => crearAlmacenLocal('!!!', dir), /perfil/i);
+    assert.throws(() => crearAlmacenLocal('../', dir), /perfil/i);
+    assert.equal(fs.readdirSync(dir).length, 0);
+  });
+
+  test('nombre vacío o solo espacios = perfil por defecto', async () => {
+    await crearAlmacenLocal('  ', dir).guardarPerfilYaml('a: 1\n');
+    assert.ok(fs.existsSync(path.join(dir, 'profile.yaml')));
+  });
+
   test('el nombre de perfil se sanea (sin rutas ni símbolos)', async () => {
     const a = crearAlmacenLocal('../Evil/x', dir);
     await a.guardarPerfilYaml('a: 1\n');

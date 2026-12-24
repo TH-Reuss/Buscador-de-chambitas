@@ -1,14 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 import { Oferta } from '../tipos';
-import { sanear } from '../args';
+import { nombrePerfil } from '../args';
 import { Almacen } from './puerto';
 
 // Adaptador local: los mismos archivos de siempre.
 //   perfil  → <base>/profile.yaml          | <base>/profile.<x>.yaml
 //   ofertas → <base>/data/ofertas.json     | <base>/data/ofertas.<x>.json
 export function rutasLocales(perfil?: string, dirBase: string = process.cwd()): { rutaPerfil: string; rutaOfertas: string } {
-  const nombre = perfil ? sanear(perfil) : undefined;
+  const nombre = nombrePerfil(perfil); // rechaza un nombre dado que queda vacío al sanear
   return {
     rutaPerfil: path.join(dirBase, nombre ? `profile.${nombre}.yaml` : 'profile.yaml'),
     rutaOfertas: path.join(dirBase, 'data', nombre ? `ofertas.${nombre}.json` : 'ofertas.json'),
