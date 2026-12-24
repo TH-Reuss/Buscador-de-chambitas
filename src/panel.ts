@@ -1,6 +1,7 @@
 import http from 'http';
 import { spawn } from 'child_process';
-import { cargar, cambiarEstado, marcarVisitada } from './store';
+import { cambiarEstado, marcarVisitada } from './store';
+import { obtenerAlmacen } from './almacen';
 import { perfilArg } from './args';
 import { Estado } from './tipos';
 import { paginaHtml } from './html';
@@ -11,6 +12,7 @@ const PUERTO = 4321;
 // Qué perfil sirve este panel (undefined = el default, data/ofertas.json).
 // Se elige con: npm run panel -- --perfil <nombre>
 const PERFIL = perfilArg();
+const almacen = obtenerAlmacen(PERFIL);
 
 function abrirNavegador(url: string) {
   // En Windows: cmd /c start. En Mac: open. En Linux: xdg-open.
@@ -25,6 +27,11 @@ function enviarJson(res: http.ServerResponse, data: unknown, codigo = 200) {
   res.end(JSON.stringify(data));
 }
 
+// Si el almacén falla (p. ej. JSON roto), responde 500 en vez de dejar la petición colgada.
+function enviarError(res: http.ServerResponse, e: unknown) {
+  enviarJson(res, { ok: false, error: e instanceof Error ? e.message : String(e) }, 500);
+}
+
 const servidor = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${PUERTO}`);
 
@@ -37,20 +44,27 @@ const servidor = http.createServer((req, res) => {
 
   // Lista de ofertas en JSON
   if (req.method === 'GET' && url.pathname === '/api/ofertas') {
-    const ofertas = cargar(PERFIL).sort((a, b) => b.puntaje - a.puntaje);
-    enviarJson(res, ofertas);
+    almacen
+      .cargarOfertas()
+      .then((ofertas) => enviarJson(res, ofertas.sort((a, b) => b.puntaje - a.puntaje)))
+      .catch((e) => enviarError(res, e));
     return;
   }
 
   // Descargar Excel (CSV) con las ofertas.
   if (req.method === 'GET' && url.pathname === '/api/exportar') {
-    const csv = generarCsv(cargar(PERFIL));
-    const nombre = PERFIL ? `ofertas.${PERFIL}.csv` : 'ofertas.csv';
-    res.writeHead(200, {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${nombre}"`,
-    });
-    res.end(csv);
+    almacen
+      .cargarOfertas()
+      .then((ofertas) => {
+        const csv = generarCsv(ofertas);
+        const nombre = PERFIL ? `ofertas.${PERFIL}.csv` : 'ofertas.csv';
+        res.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${nombre}"`,
+        });
+        res.end(csv);
+      })
+      .catch((e) => enviarError(res, e));
     return;
   }
 
@@ -58,13 +72,20 @@ const servidor = http.createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/visitar') {
     let cuerpo = '';
     req.on('data', (c) => (cuerpo += c));
-    req.on('end', () => {
+    req.on('end', async () => {
+      let datos: { id: string; visitada: boolean };
       try {
-        const { id, visitada } = JSON.parse(cuerpo) as { id: string; visitada: boolean };
-        const ok = marcarVisitada(id, visitada, PERFIL);
-        enviarJson(res, { ok }, ok ? 200 : 404);
+        datos = JSON.parse(cuerpo);
       } catch {
         enviarJson(res, { ok: false, error: 'JSON inválido' }, 400);
+        return;
+      }
+      try {
+        const cambiada = marcarVisitada(await almacen.cargarOfertas(), datos.id, datos.visitada);
+        if (cambiada) await almacen.guardarOfertas([cambiada]);
+        enviarJson(res, { ok: !!cambiada }, cambiada ? 200 : 404);
+      } catch (e) {
+        enviarError(res, e);
       }
     });
     return;
@@ -74,13 +95,20 @@ const servidor = http.createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/accion') {
     let cuerpo = '';
     req.on('data', (c) => (cuerpo += c));
-    req.on('end', () => {
+    req.on('end', async () => {
+      let datos: { id: string; estado: Estado };
       try {
-        const { id, estado } = JSON.parse(cuerpo) as { id: string; estado: Estado };
-        const ok = cambiarEstado(id, estado, PERFIL);
-        enviarJson(res, { ok }, ok ? 200 : 404);
+        datos = JSON.parse(cuerpo);
       } catch {
         enviarJson(res, { ok: false, error: 'JSON inválido' }, 400);
+        return;
+      }
+      try {
+        const cambiada = cambiarEstado(await almacen.cargarOfertas(), datos.id, datos.estado);
+        if (cambiada) await almacen.guardarOfertas([cambiada]);
+        enviarJson(res, { ok: !!cambiada }, cambiada ? 200 : 404);
+      } catch (e) {
+        enviarError(res, e);
       }
     });
     return;
@@ -105,9 +133,9 @@ servidor.on('error', (e: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-servidor.listen(PUERTO, () => {
+servidor.listen(PUERTO, async () => {
   const url = `http://localhost:${PUERTO}`;
-  const total = cargar(PERFIL).length;
+  const total = (await almacen.cargarOfertas().catch(() => [])).length;
   console.log(`\n🖥️  Panel abierto en ${url}`);
   if (PERFIL) console.log(`   Perfil: ${PERFIL} (data/ofertas.${PERFIL}.json)`);
   console.log(`   ${total} ofertas en tu lista.`);

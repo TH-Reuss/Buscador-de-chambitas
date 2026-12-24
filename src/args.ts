@@ -9,7 +9,7 @@
 
 // Deja el nombre seguro para usarlo como parte de un nombre de archivo
 // (solo minúsculas, números, guion y guion bajo; nada de rutas ni símbolos raros).
-function sanear(nombre: string): string | undefined {
+export function sanear(nombre: string): string | undefined {
   const limpio = nombre.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
   return limpio || undefined;
 }

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { cargar } from './store';
+import { obtenerAlmacen } from './almacen';
 import { perfilArg } from './args';
 import { Oferta } from './tipos';
 
@@ -46,9 +46,9 @@ export function generarCsv(ofertas: Oferta[]): string {
 }
 
 // Uso por terminal:  npm run exportar   (o  -- --perfil juan)
-function main() {
+async function main() {
   const perfil = perfilArg();
-  const ofertas = cargar(perfil);
+  const ofertas = await obtenerAlmacen(perfil).cargarOfertas();
   const csv = generarCsv(ofertas);
   const nombre = perfil ? `ofertas.${perfil}.csv` : 'ofertas.csv';
   const ruta = path.join(process.cwd(), 'data', nombre);
@@ -59,4 +59,9 @@ function main() {
   console.log(`   Ábrelo con Excel (doble clic). Descartadas no se incluyen.\n`);
 }
 
-if (require.main === module) main();
+if (require.main === module) {
+  main().catch((e) => {
+    console.error('\n❌ Error:', e.message);
+    process.exit(1);
+  });
+}

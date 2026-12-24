@@ -2,6 +2,7 @@ import { cargarPerfil } from './perfil';
 import { perfilArg, leerDias, resolverDias } from './args';
 import { puntuar, aOfertaGuardable } from './match';
 import { agregarNuevas, idsConFecha } from './store';
+import { obtenerAlmacen } from './almacen';
 import { OfertaCruda, Oferta } from './tipos';
 import { scrapeGetOnBoard } from './fuentes/getonboard';
 import { scrapeComputrabajo } from './fuentes/computrabajo';
@@ -20,7 +21,8 @@ async function main() {
     process.exit(1);
   }
   const nombrePerfil = perfilArg();
-  const perfil = cargarPerfil(nombrePerfil);
+  const perfil = await cargarPerfil(nombrePerfil);
+  const almacen = obtenerAlmacen(nombrePerfil);
   // --dias en la línea de comandos manda sobre dias_maximos del perfil.
   const dias = resolverDias(diasCli, perfil.dias_maximos);
   if (dias) perfil.dias_maximos = dias;
@@ -52,7 +54,7 @@ async function main() {
   if (perfil.fuentes.trabajoorg) {
     console.log('→ Trabajo.org...');
     // Se pide la fecha (detalle) de las ofertas nuevas y de las guardadas que aún no la tienen.
-    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, idsConFecha(nombrePerfil))));
+    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, idsConFecha(await almacen.cargarOfertas()))));
   }
   if (perfil.fuentes.laborum) {
     console.log('→ Laborum...');
@@ -82,7 +84,11 @@ async function main() {
   // Ordenar por puntaje (mejores primero) antes de guardar.
   aceptadas.sort((a, b) => b.puntaje - a.puntaje);
 
-  const { agregadas, total, duplicadas, fechasCompletadas } = agregarNuevas(aceptadas, nombrePerfil);
+  const { agregadas, total, duplicadas, fechasCompletadas, cambiadas } = agregarNuevas(
+    await almacen.cargarOfertas(),
+    aceptadas
+  );
+  await almacen.guardarOfertas(cambiadas);
 
   console.log(`\n✅ Listo:`);
   console.log(`   ${aceptadas.length} calzaron con tu perfil (${descartadas} descartadas por filtro)`);

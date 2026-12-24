@@ -1,0 +1,58 @@
+import fs from 'fs';
+import path from 'path';
+import { Oferta } from '../tipos';
+import { sanear } from '../args';
+import { Almacen } from './puerto';
+
+// Adaptador local: los mismos archivos de siempre.
+//   perfil  → <base>/profile.yaml          | <base>/profile.<x>.yaml
+//   ofertas → <base>/data/ofertas.json     | <base>/data/ofertas.<x>.json
+export function crearAlmacenLocal(perfil?: string, dirBase: string = process.cwd()): Almacen {
+  const nombre = perfil ? sanear(perfil) : undefined;
+  const rutaPerfil = path.join(dirBase, nombre ? `profile.${nombre}.yaml` : 'profile.yaml');
+  const dirData = path.join(dirBase, 'data');
+  const rutaOfertas = path.join(dirData, nombre ? `ofertas.${nombre}.json` : 'ofertas.json');
+
+  // Escritura atómica: archivo temporal al lado y rename, para no dejar un JSON a medias.
+  function escribirAtomico(ruta: string, contenido: string): void {
+    fs.mkdirSync(path.dirname(ruta), { recursive: true });
+    const tmp = `${ruta}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, contenido, 'utf8');
+    fs.renameSync(tmp, ruta);
+  }
+
+  function leerOfertas(): Oferta[] {
+    if (!fs.existsSync(rutaOfertas)) return [];
+    // Si el JSON está roto lanza: mejor fallar que pisar la lista con una vacía.
+    return JSON.parse(fs.readFileSync(rutaOfertas, 'utf8')) as Oferta[];
+  }
+
+  return {
+    async leerPerfilYaml() {
+      return fs.existsSync(rutaPerfil) ? fs.readFileSync(rutaPerfil, 'utf8') : null;
+    },
+    async guardarPerfilYaml(yaml) {
+      escribirAtomico(rutaPerfil, yaml);
+    },
+    async cargarOfertas() {
+      return leerOfertas();
+    },
+    async guardarOfertas(cambiadas) {
+      if (cambiadas.length === 0) return;
+      // Se relee justo antes de escribir, así no se pierde lo que otro proceso
+      // (p. ej. el panel mientras corre una búsqueda) guardó en el intertanto.
+      const actuales = leerOfertas();
+      const pos = new Map(actuales.map((o, i) => [o.id, i]));
+      for (const o of cambiadas) {
+        const i = pos.get(o.id);
+        if (i === undefined) {
+          pos.set(o.id, actuales.length);
+          actuales.push(o);
+        } else {
+          actuales[i] = o;
+        }
+      }
+      escribirAtomico(rutaOfertas, JSON.stringify(actuales, null, 2));
+    },
+  };
+}
