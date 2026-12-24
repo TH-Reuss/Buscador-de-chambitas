@@ -95,6 +95,20 @@ describe('crearCliente()', () => {
     });
   });
 
+  test('modificado: HEAD autenticado, lee Last-Modified; inexistente → null', async () => {
+    const llamadas: { url: string; init: any }[] = [];
+    const fn = (async (url: any, init: any) => {
+      llamadas.push({ url: String(url), init });
+      return new Response(null, { status: 200, headers: { 'Last-Modified': 'Wed, 23 Dec 2026 10:00:00 GMT' } });
+    }) as typeof fetch;
+    const t = await crearCliente(config, fn).modificado('profile.yaml');
+    assert.equal(t, Date.parse('Wed, 23 Dec 2026 10:00:00 GMT'));
+    assert.equal(llamadas[0].init.method, 'HEAD');
+    assert.equal(llamadas[0].url, 'https://x.supabase.co/storage/v1/object/authenticated/chambitas/profile.yaml');
+    const no = (async () => new Response(null, { status: 400 })) as typeof fetch;
+    assert.equal(await crearCliente(config, no).modificado('profile.yaml'), null);
+  });
+
   test('subir: POST con auth, tipo y upsert', async () => {
     const { fn, llamadas } = fetchFalso({ status: 200, body: '{}' });
     await crearCliente(config, fn).subir('ofertas.json', '[]', 'application/json');
@@ -174,8 +188,10 @@ describe('fusionar()', () => {
 
 describe('sincronizar()', () => {
   // Cliente en memoria: guarda los "archivos" del bucket en un Map.
-  function clienteFalso(inicial: Record<string, string> = {}) {
+  // `fechas` = cuándo se modificó cada archivo en la nube (ms); por defecto, ahora.
+  function clienteFalso(inicial: Record<string, string> = {}, fechas: Record<string, number> = {}) {
     const archivos = new Map(Object.entries(inicial));
+    const modificados = new Map(Object.entries(fechas));
     const subidas: { ruta: string; tipo: string }[] = [];
     const cliente: ClienteStorage = {
       async bajar(ruta) {
@@ -183,7 +199,11 @@ describe('sincronizar()', () => {
       },
       async subir(ruta, contenido, tipo) {
         archivos.set(ruta, contenido);
+        modificados.set(ruta, Date.now());
         subidas.push({ ruta, tipo });
+      },
+      async modificado(ruta) {
+        return archivos.has(ruta) ? modificados.get(ruta) ?? Date.now() : null;
       },
     };
     return { cliente, archivos, subidas };
@@ -244,6 +264,9 @@ describe('sincronizar()', () => {
       async subir(ruta, contenido) {
         if (ruta === 'ofertas.json') subido = contenido;
       },
+      async modificado() {
+        return null;
+      },
     };
     const r = await sincronizar({ cliente, dirBase: dir, log: silencio });
     assert.deepEqual(JSON.parse(subido).map((o: Oferta) => o.id), ['a', 'b', 'c']);
@@ -302,6 +325,67 @@ describe('sincronizar()', () => {
     const r = await sincronizar({ cliente, dirBase: dir, log: silencio });
     assert.equal(fs.readFileSync(path.join(dir, 'profile.yaml'), 'utf8'), 'nombre: Remoto\n');
     assert.equal(r.perfil, 'bajado');
+  });
+
+  test('perfil distinto y el local es más nuevo: lo sube', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'profile.yaml', 'nombre: Local\n');
+    const { cliente, archivos } = clienteFalso({ 'profile.yaml': 'nombre: Viejo\n' }, { 'profile.yaml': Date.parse(viejo) });
+    const r = await sincronizar({ cliente, dirBase: dir, log: silencio });
+    assert.equal(archivos.get('profile.yaml'), 'nombre: Local\n');
+    assert.equal(r.perfil, 'subido');
+  });
+
+  test('perfil distinto y el de la nube es más nuevo: lo baja (no lo pisa)', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'profile.yaml', 'nombre: Local viejo\n');
+    const t = new Date(viejo);
+    fs.utimesSync(path.join(dir, 'profile.yaml'), t, t);
+    const { cliente, archivos, subidas } = clienteFalso({ 'profile.yaml': 'nombre: Nube\n' }, { 'profile.yaml': Date.parse(nuevo) });
+    const r = await sincronizar({ cliente, dirBase: dir, log: silencio });
+    assert.equal(fs.readFileSync(path.join(dir, 'profile.yaml'), 'utf8'), 'nombre: Nube\n');
+    assert.equal(archivos.get('profile.yaml'), 'nombre: Nube\n');
+    assert.ok(!subidas.some((x) => x.ruta === 'profile.yaml'));
+    assert.equal(r.perfil, 'bajado');
+  });
+
+  test('perfil igual en ambos lados: no sube ni baja', async () => {
+    const dir = dirTemporal();
+    escribirLocal(dir, 'profile.yaml', 'nombre: Yo\n');
+    const { cliente, subidas } = clienteFalso({ 'profile.yaml': 'nombre: Yo\n' });
+    const r = await sincronizar({ cliente, dirBase: dir, log: silencio });
+    assert.ok(!subidas.some((x) => x.ruta === 'profile.yaml'));
+    assert.equal(r.perfil, 'igual');
+  });
+
+  test('ofertas: si el archivo local cambia durante la sincronización, no se pierde', async () => {
+    const dir = dirTemporal();
+    const rutaLocal = path.join(dir, 'data', 'ofertas.json');
+    escribirLocal(dir, 'data/ofertas.json', JSON.stringify([oferta('a', viejo)]));
+    let primera = true;
+    let subido = '';
+    const cliente: ClienteStorage = {
+      async bajar(ruta) {
+        if (ruta !== 'ofertas.json') return null;
+        if (primera) {
+          primera = false;
+          // Mientras tanto, el panel marca algo y una búsqueda agrega una oferta.
+          fs.writeFileSync(rutaLocal, JSON.stringify([oferta('a', nuevo, { estado: 'postulada' }), oferta('z', nuevo)]));
+        }
+        return JSON.stringify([oferta('b', viejo)]);
+      },
+      async subir(ruta, contenido) {
+        if (ruta === 'ofertas.json') subido = contenido;
+      },
+      async modificado() {
+        return null;
+      },
+    };
+    await sincronizar({ cliente, dirBase: dir, log: silencio });
+    const local = JSON.parse(fs.readFileSync(rutaLocal, 'utf8')) as Oferta[];
+    assert.deepEqual(local.map((o) => o.id).sort(), ['a', 'b', 'z']);
+    assert.equal(local.find((o) => o.id === 'a')!.estado, 'postulada');
+    assert.equal(subido, fs.readFileSync(rutaLocal, 'utf8'));
   });
 
   test('perfil: sin local ni remoto avisa pero no falla', async () => {

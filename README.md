@@ -109,9 +109,16 @@ totalmente opcional: sin configurarlo, nada cambia.
 
 1. Crea un proyecto gratis en [supabase.com](https://supabase.com).
 2. En *Storage* crea un bucket **privado** llamado `chambitas`.
-3. Copia `.env.example` a `.env` y completa `SUPABASE_URL` y `SUPABASE_SECRET_KEY`
-   (Project Settings → API Keys). Esa clave se salta las políticas: no la compartas.
-   `.env` está en `.gitignore`, no se sube.
+3. Crea un archivo `.env` en la carpeta del proyecto con tus datos
+   (*Project Settings → API Keys*, la clave `secret` que empieza con `sb_secret_`):
+
+   ```
+   SUPABASE_URL=https://TU-PROYECTO.supabase.co
+   SUPABASE_SECRET_KEY=sb_secret_...
+   # SUPABASE_BUCKET=chambitas   (opcional, ese es el valor por defecto)
+   ```
+
+   Esa clave se salta las políticas: no la compartas. `.env` está en `.gitignore`, no se sube.
 
 > Con Node 20.12+ el `.env` se lee solo. En Node 18 exporta las variables a mano.
 
@@ -128,8 +135,8 @@ Para una corrida agendada en la nube, la secuencia recomendada es:
 
 **Cómo se fusiona:** se unen las ofertas de ambos lados por id. Si una oferta está
 en los dos, gana la de `actualizada_en` más reciente (así no pierdes lo que
-cambiaste en el panel en otro PC). Nunca se borran ofertas. El `profile.yaml` se
-sube si existe en este PC; si no existe, se baja de la nube.
+cambiaste en el panel en otro PC). Nunca se borran ofertas. Con el `profile.yaml`
+gana el más reciente: si lo editaste en este PC se sube; si lo cambiaste en otro, se baja.
 
 ## Comandos
 

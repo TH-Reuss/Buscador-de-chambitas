@@ -19,6 +19,7 @@ export interface ConfigRespaldo {
 export interface ClienteStorage {
   bajar(ruta: string): Promise<string | null>; // null = el archivo no existe
   subir(ruta: string, contenido: string, tipo: string): Promise<void>;
+  modificado(ruta: string): Promise<number | null>; // fecha (ms) en la nube; null = no existe o no se sabe
 }
 
 export function leerConfig(env: NodeJS.ProcessEnv = process.env): ConfigRespaldo | null {
@@ -83,6 +84,15 @@ export function crearCliente(config: ConfigRespaldo, fetchFn: typeof fetch = fet
       });
       if (!res.ok) throw await fallo('subir', ruta, res);
     },
+    async modificado(ruta) {
+      const res = await fetchFn(
+        `${config.url}/storage/v1/object/authenticated/${config.bucket}/${codificar(ruta)}`,
+        { method: 'HEAD', headers: auth }
+      );
+      if (!res.ok) return null;
+      const t = Date.parse(res.headers.get('last-modified') ?? '');
+      return Number.isNaN(t) ? null : t;
+    },
   };
 }
 
@@ -132,7 +142,7 @@ export interface OpcionesSincronizar {
 
 export interface ResumenRespaldo {
   ofertas: { local: number; remoto: number; total: number; soloRemotas: number };
-  perfil: 'subido' | 'bajado' | 'ausente';
+  perfil: 'subido' | 'bajado' | 'igual' | 'ausente';
 }
 
 // Lee un JSON que debe ser un arreglo; si no existe devuelve []. Si está roto, lanza.
@@ -176,6 +186,12 @@ export async function sincronizar(opts: OpcionesSincronizar): Promise<ResumenRes
     remotas = parsearOfertas(textoRemoto, `remoto (${archivoOfertas})`);
     fusionadas = fusionar(fusionadas, remotas);
   }
+  // Justo antes de reemplazar el archivo local se vuelve a leer: si el panel o una
+  // búsqueda lo cambió mientras se esperaba a la red, esos cambios se conservan.
+  if (fs.existsSync(rutaOfertas)) {
+    const ahora = parsearOfertas(fs.readFileSync(rutaOfertas, 'utf8'), `local (${archivoOfertas})`);
+    fusionadas = fusionar(ahora, fusionadas);
+  }
   const idsLocales = new Set(locales.map((o) => o.id));
   const soloRemotas = fusionadas.filter((o) => !idsLocales.has(o.id)).length;
 
@@ -188,21 +204,32 @@ export async function sincronizar(opts: OpcionesSincronizar): Promise<ResumenRes
       `(${soloRemotas} venían solo de la nube).`
   );
 
-  // --- Perfil: si existe local se sube; si no, se intenta bajar ---
+  // --- Perfil: gana el más reciente (fecha del archivo local vs. la de la nube) ---
+  // Si solo existe en un lado, se copia al otro. Si son iguales, no se toca.
+  // Si no se sabe la fecha de la nube, manda el local (como antes).
   let estadoPerfil: ResumenRespaldo['perfil'];
-  if (fs.existsSync(rutaPerfil)) {
-    await cliente.subir(archivoPerfil, fs.readFileSync(rutaPerfil, 'utf8'), 'text/yaml');
-    estadoPerfil = 'subido';
-    log(`Perfil: ${archivoPerfil} subido.`);
+  const remoto = await cliente.bajar(archivoPerfil);
+  const local = fs.existsSync(rutaPerfil) ? fs.readFileSync(rutaPerfil, 'utf8') : null;
+  if (local === null && remoto === null) {
+    estadoPerfil = 'ausente';
+    log(`⚠️  No hay ${archivoPerfil} ni local ni en la nube (cópialo desde profile.example.yaml).`);
+  } else if (local === remoto) {
+    estadoPerfil = 'igual';
+    log(`Perfil: ${archivoPerfil} ya está al día.`);
   } else {
-    const remoto = await cliente.bajar(archivoPerfil);
-    if (remoto !== null) {
-      fs.writeFileSync(rutaPerfil, remoto, 'utf8');
+    let bajar = local === null;
+    if (local !== null && remoto !== null) {
+      const fechaNube = await cliente.modificado(archivoPerfil);
+      bajar = fechaNube !== null && fechaNube > fs.statSync(rutaPerfil).mtimeMs;
+    }
+    if (bajar) {
+      escribirSeguro(rutaPerfil, remoto!);
       estadoPerfil = 'bajado';
-      log(`Perfil: ${archivoPerfil} bajado de la nube.`);
+      log(`Perfil: ${archivoPerfil} bajado de la nube (era el más reciente).`);
     } else {
-      estadoPerfil = 'ausente';
-      log(`⚠️  No hay ${archivoPerfil} ni local ni en la nube (cópialo desde profile.example.yaml).`);
+      await cliente.subir(archivoPerfil, local!, 'text/yaml');
+      estadoPerfil = 'subido';
+      log(`Perfil: ${archivoPerfil} subido.`);
     }
   }
 
@@ -218,7 +245,7 @@ async function main(): Promise<void> {
   if (!config) {
     console.error(
       '❌ Falta configurar el respaldo en la nube. Define estas variables de entorno\n' +
-        '   (o ponlas en un archivo .env, mira .env.example):\n' +
+        '   (o ponlas en un archivo .env en esta carpeta, una por línea: NOMBRE=valor):\n' +
         '     SUPABASE_URL         → URL de tu proyecto, ej. https://xxxx.supabase.co\n' +
         '     SUPABASE_SECRET_KEY  → secret key del proyecto\n' +
         '   Opcional:\n' +
