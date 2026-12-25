@@ -6,6 +6,7 @@ import { paginaHtml, paginaPortalesHtml } from './html';
 import { PORTALES, estadoPortales, actualizarFuentesYaml } from './portales';
 import { parsearPerfil } from './perfil';
 import { generarCsv } from './exportar';
+import { sanear } from './args';
 
 // El panel solo escucha en la máquina local (la URL que se imprime sigue siendo localhost).
 export const HOST_PANEL = '127.0.0.1';
@@ -110,13 +111,48 @@ async function guardarEnDestino(d: DestinoPerfil, fuentes: Record<string, boolea
   }
 }
 
-// El servidor HTTP del panel (sin escuchar todavía). `perfil` solo cambia el nombre del CSV;
-// `modo` es el texto del almacenamiento activo. `destinos` son los perfiles donde guarda la
-// página de portales, el activo primero (sin definir: solo el almacén principal, como "local").
-export function crearServidorPanel(almacen: Almacen, perfil?: string, modo?: string, destinos?: DestinoPerfil[]): http.Server {
-  const destinosPortales: DestinoPerfil[] = destinos ?? [{ nombre: 'local', almacen }];
-  // Cola de mutaciones: cada clic carga, modifica y guarda dentro de la cola, así dos clics
-  // seguidos nunca guardan una copia vieja encima de la del otro. Un fallo no frena la cola.
+// Qué almacén y qué destinos de portales usa cada perfil ('' = el perfil por defecto).
+export type FabricaPerfil = (perfil: string) => { almacen: Almacen; destinos: DestinoPerfil[] };
+
+// De dónde sale la lista de perfiles del selector. Sin `nube` (p. ej. faltan credenciales) se
+// listan solo los locales y se avisa.
+export interface ListadoresPerfiles {
+  local?: () => Promise<string[]>;
+  nube?: () => Promise<string[]>;
+}
+
+// Mismo criterio que --perfil (args.ts): minúsculas, números, guion y guion bajo. Pero aquí un
+// nombre que el saneado cambiaría (ej. "a/b") se rechaza en vez de arreglarlo en silencio: la
+// URL podría terminar apuntando a los datos equivocados. Máximo 40, como en la nube.
+export function perfilDeConsulta(crudo: string | null, inicial: string): string | { error: string } {
+  if (crudo === null) return inicial;
+  const n = crudo.trim().toLowerCase();
+  if (n === '') return '';
+  if (n.length > 40 || sanear(n) !== n) {
+    return { error: 'El nombre de perfil no es válido: usa solo letras, números, guion o guion bajo (máximo 40).' };
+  }
+  return n;
+}
+
+const RUTAS_CON_PERFIL = new Set(['/', '/portales', '/api/portales', '/api/ofertas', '/api/exportar', '/api/visitar', '/api/accion', '/api/perfiles']);
+const AVISO_NUBE = 'No pude leer la lista de perfiles de la nube; se muestran solo los locales.';
+
+// El servidor HTTP del panel (sin escuchar todavía). `fabrica` entrega el almacén y los destinos
+// de cada perfil (se crean la primera vez que se piden y se guardan); `inicial` es el perfil que
+// se usa cuando la URL no trae ?perfil=; `modo` es el texto del almacenamiento activo.
+export function crearServidorPanel(fabrica: FabricaPerfil, inicial: string = '', modo?: string, listadores: ListadoresPerfiles = {}): http.Server {
+  const cache = new Map<string, ReturnType<FabricaPerfil>>();
+  const deperfil = (perfil: string) => {
+    let v = cache.get(perfil);
+    if (!v) {
+      v = fabrica(perfil);
+      cache.set(perfil, v);
+    }
+    return v;
+  };
+  // Cola de mutaciones GLOBAL (de todos los perfiles): cada clic carga, modifica y guarda dentro
+  // de la cola, así dos clics seguidos nunca guardan una copia vieja encima de la del otro.
+  // Un fallo no frena la cola.
   let cola: Promise<unknown> = Promise.resolve();
   const enCola = <T>(tarea: () => Promise<T>): Promise<T> => {
     const r = cola.then(tarea);
@@ -124,18 +160,68 @@ export function crearServidorPanel(almacen: Almacen, perfil?: string, modo?: str
     return r;
   };
 
+  // Lista de perfiles = unión de los locales y los de la nube. La nube nunca tumba la llamada.
+  async function listaPerfiles(): Promise<{ perfiles: { nombre: string; etiqueta: string; local: boolean; nube: boolean }[]; aviso?: string }> {
+    const local = new Set(await (listadores.local ? listadores.local() : Promise.resolve([])));
+    let nube = new Set<string>();
+    let aviso: string | undefined;
+    if (!listadores.nube) aviso = AVISO_NUBE;
+    else {
+      try {
+        nube = new Set(await listadores.nube());
+      } catch {
+        aviso = AVISO_NUBE; // el error crudo puede traer URLs o detalles internos: no se expone
+      }
+    }
+    const nombres = [...new Set([...local, ...nube])].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a < b ? -1 : a > b ? 1 : 0));
+    return {
+      perfiles: nombres.map((nombre) => ({ nombre, etiqueta: nombre === '' ? 'por defecto' : nombre, local: local.has(nombre), nube: nube.has(nombre) })),
+      ...(aviso ? { aviso } : {}),
+    };
+  }
+
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
+    // Todas las rutas conocidas leen el perfil de ?perfil= (sin él, el inicial).
+    let perfil = inicial;
+    if (RUTAS_CON_PERFIL.has(url.pathname)) {
+      const p = perfilDeConsulta(url.searchParams.get('perfil'), inicial);
+      if (typeof p !== 'string') return enviarJson(res, { ok: false, error: p.error }, 400);
+      perfil = p;
+    }
+
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(paginaHtml());
+      res.end(paginaHtml(perfil));
       return;
     }
 
     if (req.method === 'GET' && url.pathname === '/portales') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(paginaPortalesHtml());
+      res.end(paginaPortalesHtml(perfil));
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/perfiles') {
+      listaPerfiles()
+        .then((l) => enviarJson(res, { actual: perfil, ...l }))
+        .catch((e) => enviarError(res, e));
+      return;
+    }
+
+    // Desde aquí todas las rutas necesitan el almacén del perfil.
+    let almacen: Almacen;
+    let destinosPortales: DestinoPerfil[];
+    if (RUTAS_CON_PERFIL.has(url.pathname)) {
+      try {
+        ({ almacen, destinos: destinosPortales } = deperfil(perfil));
+      } catch (e) {
+        return enviarError(res, e);
+      }
+    } else {
+      res.writeHead(404);
+      res.end('No encontrado');
       return;
     }
 

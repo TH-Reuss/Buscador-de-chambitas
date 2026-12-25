@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import type { AddressInfo } from 'net';
 import http from 'http';
-import { crearServidorPanel, contarOfertas, lineasInicioPanel, HOST_PANEL } from '../src/panelserver';
+import { crearServidorPanel, DestinoPerfil, FabricaPerfil, contarOfertas, lineasInicioPanel, HOST_PANEL } from '../src/panelserver';
 import { crearAlmacenLocal } from '../src/almacen/local';
 import { Almacen } from '../src/almacen/puerto';
 import { Oferta } from '../src/tipos';
@@ -23,8 +23,14 @@ function oferta(id: string, cambios: Partial<Oferta> = {}): Oferta {
   };
 }
 
+// Fábrica de un solo almacén (el mismo para cualquier perfil), para los tests que no miran perfiles.
+const unico = (almacen: Almacen, destinos?: DestinoPerfil[]): FabricaPerfil => () => ({
+  almacen,
+  destinos: destinos ?? [{ nombre: 'local', almacen }],
+});
+
 async function levantar(almacen: Almacen) {
-  servidor = crearServidorPanel(almacen);
+  servidor = crearServidorPanel(unico(almacen));
   await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
 }
@@ -281,16 +287,17 @@ describe('panel — portales', () => {
     assert.match(r.headers.get('content-type') ?? '', /text\/html/);
     const html = await r.text();
     assert.match(html, /Portales de búsqueda/);
-    assert.match(html, /Volver al panel/);
+    assert.ok(!/Volver al panel/.test(html)); // lo reemplaza la barra de navegación
     assert.ok(!/(src|href)=["']https?:/.test(html));
-    assert.match(await (await fetch(base + '/')).text(), /href="\/portales"/);
-    // el script inline debe ser JavaScript válido
-    assert.doesNotThrow(() => new Function(html.split('<script>')[1].split('</script>')[0]));
+    assert.match(await (await fetch(base + '/')).text(), /href="\/portales\?perfil="/);
+    // los scripts inline deben ser JavaScript válido
+    assert.ok(html.split('<script>').length >= 2);
+    for (const bloque of html.split('<script>').slice(1)) assert.doesNotThrow(() => new Function(bloque.split('</script>')[0]));
   });
 
   test('GET /api/portales lista los 8 portales con su estado y el modo', async () => {
     const { a } = almacenPerfil(PERFIL_YAML);
-    servidor = crearServidorPanel(a, undefined, 'Almacenamiento: local (archivos)');
+    servidor = crearServidorPanel(unico(a), '', 'Almacenamiento: local (archivos)');
     await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
     base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
     const j: any = await (await fetch(base + '/api/portales')).json();
@@ -361,7 +368,7 @@ describe('panel — portales en local y nube', () => {
   const BODY = '{"fuentes":{"linkedin":true}}';
 
   async function levantarDestinos(principal: Almacen, destinos: any[]) {
-    servidor = (crearServidorPanel as any)(principal, undefined, 'Almacenamiento: local (archivos)', destinos);
+    servidor = crearServidorPanel(unico(principal, destinos), '', 'Almacenamiento: local (archivos)');
     await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
     base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
   }
@@ -455,5 +462,203 @@ describe('panel — portales en local y nube', () => {
       assert.equal((await post('/api/portales', c)).status, 400, c);
     }
     assert.equal(l.est.guardados + n.est.guardados, 0);
+  });
+});
+
+// ---- Perfiles: barra de navegación, selector y ?perfil= ----
+describe('panel — varios perfiles', () => {
+  const YAML_A = `nombre: A\nfuentes:\n  getonboard: true\n`;
+  const YAML_B = `nombre: B\nfuentes:\n  getonboard: false\n`;
+
+  // Un almacén en memoria por perfil, creado por la fábrica la primera vez que se pide.
+  function fabricaMemoria(yamls: Record<string, string | null> = {}) {
+    const creados: string[] = [];
+    const datos = new Map<string, { ofertas: Oferta[]; yaml: string | null }>();
+    const fabrica: FabricaPerfil = (perfil) => {
+      creados.push(perfil);
+      if (!datos.has(perfil)) datos.set(perfil, { ofertas: [oferta(`${perfil || 'def'}-1`, { titulo: `Oferta de ${perfil || 'def'}` })], yaml: yamls[perfil] ?? null });
+      const d = datos.get(perfil)!;
+      const almacen: Almacen = {
+        async leerPerfilYaml() { return d.yaml; },
+        async guardarPerfilYaml(y) { d.yaml = y; },
+        async cargarOfertas() { return JSON.parse(JSON.stringify(d.ofertas)); },
+        async guardarOfertas(c) { for (const o of c) d.ofertas = d.ofertas.map((x) => (x.id === o.id ? o : x)); },
+        async listarPerfiles() { return []; },
+      };
+      return { almacen, destinos: [{ nombre: 'local', almacen }] };
+    };
+    return { fabrica, datos, creados };
+  }
+
+  async function arrancar(fabrica: FabricaPerfil, inicial = '', listadores?: Parameters<typeof crearServidorPanel>[3]) {
+    servidor = crearServidorPanel(fabrica, inicial, 'Almacenamiento: local (archivos)', listadores);
+    await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
+    base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
+  }
+
+  test('sin ?perfil= usa el perfil con el que arrancó el panel; con ?perfil= usa ese', async () => {
+    const m = fabricaMemoria();
+    await arrancar(m.fabrica, 'qa');
+    assert.equal(((await (await fetch(base + '/api/ofertas')).json()) as Oferta[])[0].titulo, 'Oferta de qa');
+    assert.equal(((await (await fetch(base + '/api/ofertas?perfil=otro')).json()) as Oferta[])[0].titulo, 'Oferta de otro');
+    assert.equal(((await (await fetch(base + '/api/ofertas?perfil=')).json()) as Oferta[])[0].titulo, 'Oferta de def');
+  });
+
+  test('el nombre se normaliza (mayúsculas y espacios) como en la línea de comandos', async () => {
+    const m = fabricaMemoria();
+    await arrancar(m.fabrica);
+    await fetch(base + '/api/ofertas?perfil=%20QA%20');
+    assert.deepEqual(m.creados, ['qa']);
+  });
+
+  test('la fábrica se llama una sola vez por perfil (se guarda en caché)', async () => {
+    const m = fabricaMemoria();
+    await arrancar(m.fabrica);
+    for (let i = 0; i < 3; i++) await fetch(base + '/api/ofertas?perfil=qa');
+    await fetch(base + '/api/ofertas?perfil=b');
+    await fetch(base + '/api/ofertas');
+    assert.deepEqual(m.creados, ['qa', 'b', '']);
+  });
+
+  test('las acciones sobre un perfil no tocan a los otros', async () => {
+    const m = fabricaMemoria();
+    await arrancar(m.fabrica);
+    assert.equal((await post('/api/accion?perfil=a', '{"id":"a-1","estado":"postulada"}')).status, 200);
+    assert.equal((await post('/api/visitar?perfil=a', '{"id":"a-1","visitada":true}')).status, 200);
+    assert.equal(m.datos.get('a')!.ofertas[0].estado, 'postulada');
+    assert.equal(m.datos.get('a')!.ofertas[0].visitada, true);
+    // el mismo id en otro perfil no existe (404) y el otro perfil queda intacto
+    assert.equal((await post('/api/accion?perfil=b', '{"id":"a-1","estado":"descartada"}')).status, 404);
+    assert.equal(m.datos.get('b')!.ofertas[0].estado, 'nueva');
+    assert.equal(m.datos.get('b')!.ofertas[0].visitada, undefined);
+  });
+
+  test('los portales se leen y se guardan en el perfil pedido', async () => {
+    const m = fabricaMemoria({ a: YAML_A, b: YAML_B });
+    await arrancar(m.fabrica);
+    const ja: any = await (await fetch(base + '/api/portales?perfil=a')).json();
+    const jb: any = await (await fetch(base + '/api/portales?perfil=b')).json();
+    assert.equal(ja.portales.find((p: any) => p.clave === 'getonboard').activo, true);
+    assert.equal(jb.portales.find((p: any) => p.clave === 'getonboard').activo, false);
+    assert.equal((await post('/api/portales?perfil=b', '{"fuentes":{"getonboard":true}}')).status, 200);
+    assert.match(m.datos.get('b')!.yaml!, /getonboard: true/);
+    assert.equal(m.datos.get('a')!.yaml, YAML_A);
+  });
+
+  test('exportar usa el perfil pedido (datos y nombre del archivo)', async () => {
+    const m = fabricaMemoria();
+    await arrancar(m.fabrica, 'qa');
+    const r = await fetch(base + '/api/exportar?perfil=b');
+    assert.match(r.headers.get('content-disposition') ?? '', /ofertas\.b\.csv/);
+    assert.match(await r.text(), /Oferta de b/);
+    const d = await fetch(base + '/api/exportar?perfil=');
+    assert.match(d.headers.get('content-disposition') ?? '', /filename="ofertas\.csv"/);
+    const q = await fetch(base + '/api/exportar');
+    assert.match(q.headers.get('content-disposition') ?? '', /ofertas\.qa\.csv/);
+  });
+
+  test('perfil inválido → 400 en español, en páginas y APIs, sin crear almacenes', async () => {
+    const m = fabricaMemoria();
+    await arrancar(m.fabrica);
+    const malos = ['../x', 'a/b', 'a%20b', 'qa!', '%C3%B1', 'a.b', 'x'.repeat(41)];
+    for (const mal of malos) {
+      for (const ruta of ['/', '/portales', '/api/ofertas', '/api/exportar', '/api/portales', '/api/perfiles']) {
+        const r = await fetch(`${base}${ruta}?perfil=${mal}`);
+        assert.equal(r.status, 400, `${ruta}?perfil=${mal}`);
+        assert.match((await r.json()).error, /perfil/i);
+      }
+      for (const ruta of ['/api/accion', '/api/visitar', '/api/portales']) {
+        assert.equal((await post(`${ruta}?perfil=${mal}`, '{"id":"1","estado":"nueva","visitada":true,"fuentes":{"linkedin":true}}')).status, 400, ruta);
+      }
+    }
+    assert.deepEqual(m.creados, []);
+  });
+
+  test('/api/perfiles: une local y nube, marca dónde está cada uno y ordena con el por defecto primero', async () => {
+    await arrancar(fabricaMemoria().fabrica, 'qa', {
+      local: async () => ['', 'qa', 'solo-local'],
+      nube: async () => ['', 'qa', 'solo-nube'],
+    });
+    const j: any = await (await fetch(base + '/api/perfiles')).json();
+    assert.equal(j.actual, 'qa');
+    assert.equal(j.aviso, undefined);
+    assert.deepEqual(j.perfiles, [
+      { nombre: '', etiqueta: 'por defecto', local: true, nube: true },
+      { nombre: 'qa', etiqueta: 'qa', local: true, nube: true },
+      { nombre: 'solo-local', etiqueta: 'solo-local', local: true, nube: false },
+      { nombre: 'solo-nube', etiqueta: 'solo-nube', local: false, nube: true },
+    ]);
+  });
+
+  test('/api/perfiles: "actual" es el perfil pedido', async () => {
+    await arrancar(fabricaMemoria().fabrica, 'qa', { local: async () => ['qa', 'b'] });
+    assert.equal(((await (await fetch(base + '/api/perfiles?perfil=b')).json()) as any).actual, 'b');
+    assert.equal(((await (await fetch(base + '/api/perfiles?perfil=')).json()) as any).actual, '');
+  });
+
+  test('/api/perfiles: si la nube falla devuelve los locales con un aviso (200, sin filtrar el error)', async () => {
+    await arrancar(fabricaMemoria().fabrica, '', {
+      local: async () => ['', 'qa'],
+      nube: async () => { throw new Error('boom-secreto https://x.supabase.co'); },
+    });
+    const r = await fetch(base + '/api/perfiles');
+    assert.equal(r.status, 200);
+    const j: any = await r.json();
+    assert.deepEqual(j.perfiles.map((p: any) => [p.nombre, p.local, p.nube]), [['', true, false], ['qa', true, false]]);
+    assert.match(j.aviso, /nube/);
+    assert.ok(!JSON.stringify(j).includes('boom-secreto'));
+  });
+
+  test('/api/perfiles: sin lector de nube (sin credenciales) lista solo los locales con aviso; sin listadores, lista vacía', async () => {
+    await arrancar(fabricaMemoria().fabrica, '', { local: async () => ['qa'] });
+    const j: any = await (await fetch(base + '/api/perfiles')).json();
+    assert.deepEqual(j.perfiles, [{ nombre: 'qa', etiqueta: 'qa', local: true, nube: false }]);
+    assert.match(j.aviso, /nube/);
+    await new Promise<void>((ok) => servidor.close(() => ok()));
+    await arrancar(fabricaMemoria().fabrica);
+    const v: any = await (await fetch(base + '/api/perfiles')).json();
+    assert.deepEqual(v.perfiles, []);
+  });
+
+  test('/api/perfiles: si falla la lista local → 500 con el mensaje', async () => {
+    await arrancar(fabricaMemoria().fabrica, '', { local: async () => { throw new Error('sin permiso'); } });
+    const r = await fetch(base + '/api/perfiles');
+    assert.equal(r.status, 500);
+    assert.match((await r.json()).error, /sin permiso/);
+  });
+
+  test('las dos páginas traen la barra de navegación con el perfil actual y el selector', async () => {
+    await arrancar(fabricaMemoria().fabrica, 'qa');
+    for (const [ruta, activo] of [['/', 'ofertas'], ['/portales', 'portales']] as const) {
+      const html = await (await fetch(base + ruta)).text();
+      assert.match(html, /href="\/\?perfil=qa"[^>]*>📋 Ofertas/, ruta);
+      assert.match(html, /href="\/portales\?perfil=qa"[^>]*>⚙️ Portales/, ruta);
+      assert.match(html, /<select id="sel-perfil"/, ruta);
+      assert.match(html, new RegExp(`class="nav-link activo"[^>]*>${activo === 'ofertas' ? '📋 Ofertas' : '⚙️ Portales'}`), ruta);
+      assert.equal((html.match(/class="nav-link activo"/g) ?? []).length, 1, ruta);
+      assert.match(html, /fetch\('\/api\/perfiles' \+ Q\)/, ruta);
+      assert.ok(!/(src|href)=["']https?:/.test(html), ruta);
+      for (const bloque of html.split('<script>').slice(1)) assert.doesNotThrow(() => new Function(bloque.split('</script>')[0]), ruta);
+    }
+  });
+
+  test('cada fetch de las páginas lleva el perfil; el botón Excel también', async () => {
+    await arrancar(fabricaMemoria().fabrica, 'qa');
+    const ofertas = await (await fetch(base + '/?perfil=b')).text();
+    assert.match(ofertas, /href="\/api\/exportar\?perfil=b"/);
+    const portales = await (await fetch(base + '/portales?perfil=b')).text();
+    for (const html of [ofertas, portales]) {
+      assert.match(html, /const PERFIL = "b"/);
+      const llamadas = html.match(/fetch\(([^)]*)\)/g) ?? [];
+      assert.ok(llamadas.length > 0);
+      for (const l of llamadas) assert.match(l, /Q\b/, l); // todas pasan por Q = '?perfil=...'
+    }
+  });
+
+  test('el perfil por defecto también viaja explícito (?perfil=)', async () => {
+    await arrancar(fabricaMemoria().fabrica, '');
+    const html = await (await fetch(base + '/')).text();
+    assert.match(html, /const PERFIL = ""/);
+    assert.match(html, /href="\/portales\?perfil="/);
   });
 });

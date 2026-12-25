@@ -1,5 +1,57 @@
 // Genera el HTML del panel. Todo va inline (CSS + JS) para no depender de nada.
-export function paginaHtml(): string {
+// ---- Barra de navegación compartida (Ofertas / Portales + selector de perfil) ----
+// `perfil` ya viene validado por el servidor (solo [a-z0-9_-]), así que es seguro ponerlo en HTML y JS.
+type PaginaNav = 'ofertas' | 'portales';
+
+const NAV_CSS = `
+  .nav { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  .nav-link { padding:6px 14px; border-radius:20px; background:var(--card); color:var(--muted); text-decoration:none;
+              font-size:13px; border:1px solid var(--line); }
+  .nav-link.activo { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .nav-perfil { margin-left:auto; display:flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; }
+  .nav-perfil select { padding:6px 10px; border-radius:8px; background:var(--card); color:var(--txt); border:1px solid var(--line); font-size:13px; }
+  .nav-aviso { color:var(--warn); font-size:12px; }
+`;
+
+export function navHtml(activa: PaginaNav, perfil: string): string {
+  const q = '?perfil=' + encodeURIComponent(perfil);
+  const link = (pagina: PaginaNav, ruta: string, texto: string) =>
+    `<a class="nav-link${activa === pagina ? ' activo' : ''}" href="${ruta}${q}">${texto}</a>`;
+  return `<nav class="nav">
+    ${link('ofertas', '/', '📋 Ofertas')}
+    ${link('portales', '/portales', '⚙️ Portales')}
+    <label class="nav-perfil">Perfil
+      <select id="sel-perfil" onchange="irAPerfil(this.value)" title="Cambiar de perfil"><option value="${perfil}" selected>${perfil || 'por defecto'}</option></select>
+    </label>
+    <span class="nav-aviso" id="nav-aviso"></span>
+  </nav>
+  <script>
+const PERFIL = ${JSON.stringify(perfil)};
+const Q = '?perfil=' + encodeURIComponent(PERFIL);
+const RUTA_NAV = ${JSON.stringify(activa === 'ofertas' ? '/' : '/portales')};
+function irAPerfil(v) { location.href = RUTA_NAV + '?perfil=' + encodeURIComponent(v); }
+(async function () {
+  try {
+    const r = await fetch('/api/perfiles' + Q);
+    const j = await r.json();
+    if (!r.ok || !Array.isArray(j.perfiles)) throw new Error(j.error || 'sin lista');
+    const donde = p => p.local && p.nube ? '(local y nube)' : p.nube ? '(nube)' : '(local)';
+    const opciones = j.perfiles.map(p => ({ nombre: p.nombre, texto: p.etiqueta + ' ' + donde(p) }));
+    if (!opciones.some(o => o.nombre === PERFIL)) opciones.unshift({ nombre: PERFIL, texto: (PERFIL || 'por defecto') + ' (sin guardar aún)' });
+    const sel = document.getElementById('sel-perfil');
+    sel.innerHTML = '';
+    for (const o of opciones) {
+      const op = document.createElement('option');
+      op.value = o.nombre; op.textContent = o.texto; op.selected = o.nombre === PERFIL;
+      sel.appendChild(op);
+    }
+    document.getElementById('nav-aviso').textContent = j.aviso ? '⚠️ ' + j.aviso : '';
+  } catch (e) { /* el selector queda con el perfil actual */ }
+})();
+  </script>`;
+}
+
+export function paginaHtml(perfil: string = ''): string {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -15,7 +67,7 @@ export function paginaHtml(): string {
            background:var(--bg); z-index:5; }
   h1 { margin:0 0 4px; font-size:20px; }
   .sub { color:var(--muted); font-size:13px; }
-  .tabs { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+${NAV_CSS}  .tabs { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
   .tab { padding:7px 14px; border-radius:20px; background:var(--card); color:var(--muted);
          cursor:pointer; font-size:13px; border:1px solid var(--line); user-select:none; }
   .tab.activo { background:var(--acc); color:#fff; border-color:var(--acc); }
@@ -33,9 +85,6 @@ export function paginaHtml(): string {
          color:#7fe0a5; border:1px solid rgba(46,204,113,.4); font-size:13px; font-weight:600;
          text-decoration:none; white-space:nowrap; }
   .btn-excel:hover { background:rgba(46,204,113,.25); }
-  .link-portales { font-size:12px; font-weight:400; color:var(--muted); text-decoration:none; margin-left:10px;
-         border:1px solid var(--line); padding:4px 10px; border-radius:8px; vertical-align:middle; }
-  .link-portales:hover { color:var(--txt); border-color:var(--acc); }
   .fecha { color:var(--muted); font-size:11px; white-space:nowrap; }
   main { padding:20px 24px; max-width:960px; margin:0 auto; display:grid; gap:12px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
@@ -70,7 +119,8 @@ export function paginaHtml(): string {
 </head>
 <body>
 <header>
-  <h1>💼 Mis chambas <a class="link-portales" href="/portales" title="Elegir en qué portales buscar">⚙️ Portales</a></h1>
+  ${navHtml('ofertas', perfil)}
+  <h1>💼 Mis chambas</h1>
   <div class="sub">Ofertas encontradas para ti · marca las que postules o descarta las que no.</div>
   <div class="tabs" id="tabs"></div>
   <div class="buscador">
@@ -95,7 +145,7 @@ export function paginaHtml(): string {
     <label class="chk-fecha" title="Esconde las ofertas cuya fecha de publicación no se conoce">
       <input type="checkbox" id="sinfecha" onchange="setSinFecha(this.checked)"> Ocultar sin fecha
     </label>
-    <a class="btn-excel" href="/api/exportar" title="Descargar Excel con todas tus ofertas">⬇ Excel</a>
+    <a class="btn-excel" href="/api/exportar?perfil=${encodeURIComponent(perfil)}" title="Descargar Excel con todas tus ofertas">⬇ Excel</a>
   </div>
 </header>
 <main id="lista"></main>
@@ -165,13 +215,13 @@ function textoPublicacion(o) {
 }
 
 async function cargar() {
-  const r = await fetch('/api/ofertas');
+  const r = await fetch('/api/ofertas' + Q);
   todas = await r.json();
   render();
 }
 
 async function accion(id, estado) {
-  await fetch('/api/accion', {
+  await fetch('/api/accion' + Q, {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ id, estado })
   });
@@ -188,7 +238,7 @@ async function visitar(id, url) {
 }
 
 async function setVisitada(id, val) {
-  await fetch('/api/visitar', {
+  await fetch('/api/visitar' + Q, {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ id, visitada: val })
   });
@@ -323,7 +373,7 @@ cargar();
 
 
 // Página "Portales de búsqueda": prende/apaga las fuentes del perfil. Todo inline, sin recursos externos.
-export function paginaPortalesHtml(): string {
+export function paginaPortalesHtml(perfil: string = ''): string {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -338,8 +388,7 @@ export function paginaPortalesHtml(): string {
   header { padding:20px 24px; border-bottom:1px solid var(--line); }
   h1 { margin:0 0 4px; font-size:20px; }
   .sub { color:var(--muted); font-size:13px; line-height:1.5; }
-  a.volver { color:var(--acc); text-decoration:none; font-size:13px; display:inline-block; margin-bottom:10px; }
-  main { padding:20px 24px; max-width:760px; margin:0 auto; display:grid; gap:10px; }
+${NAV_CSS}  main { padding:20px 24px; max-width:760px; margin:0 auto; display:grid; gap:10px; }
   .fila { display:flex; align-items:center; gap:14px; background:var(--card); border:1px solid var(--line);
           border-radius:12px; padding:14px 18px; cursor:pointer; }
   .fila .txt { flex:1; }
@@ -362,7 +411,7 @@ export function paginaPortalesHtml(): string {
 </head>
 <body>
 <header>
-  <a class="volver" href="/">← Volver al panel</a>
+  ${navHtml('portales', perfil)}
   <h1>⚙️ Portales de búsqueda</h1>
   <div class="sub">Elige en qué portales busca <code>npm run scrapear</code>. Los cambios aplican a la <b>próxima</b> búsqueda,
     no a las ofertas que ya tienes. Se guarda en local y en la nube (Supabase). <span id="modo"></span></div>
@@ -405,7 +454,7 @@ async function leer(r){
   return j;
 }
 async function cargar(){
-  try { pintar(await leer(await fetch('/api/portales'))); }
+  try { pintar(await leer(await fetch('/api/portales' + Q))); }
   catch (e) { document.getElementById('lista').textContent = '❌ ' + e.message; }
 }
 function mostrarResultados(rs){
@@ -418,7 +467,7 @@ async function guardar(){
   const btn = document.getElementById('guardar');
   btn.disabled = true; mensaje('Guardando…');
   try {
-    const j = await leer(await fetch('/api/portales', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ fuentes }) }));
+    const j = await leer(await fetch('/api/portales' + Q, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ fuentes }) }));
     pintar(j);
     mostrarResultados(j.resultados);
     mensaje('Aplica en la próxima búsqueda.', 'ok');
