@@ -228,6 +228,28 @@ npm run perfil -- guardar mi.yaml    # valida el YAML y lo guarda; si es inváli
 
 Todos aceptan `--perfil <nombre>`. `listar` solo lee: si no hay ofertas muestra el encabezado con 0.
 
+## Conector para la app de Claude
+
+Una Edge Function (`supabase/functions/chambitas-mcp`) expone tus ofertas guardadas como un
+conector MCP de **solo lectura**, con una herramienta `buscar_ofertas` (mismos filtros que
+`npm run listar`). Así puedes preguntarle a Claude "¿qué ofertas nuevas hay hoy?" y consulta todos
+los portales a la vez. Requiere el modo nube (Supabase).
+
+1. Crea el secret `CHAMBITAS_MCP_KEY`, distinto de `CHAMBITAS_SYNC_KEY` (esta solo lee):
+   ```bash
+   supabase secrets set CHAMBITAS_MCP_KEY=$(openssl rand -hex 32)
+   ```
+   Guarda el valor en un lugar seguro: lo necesitas en el paso 3. Sin el secret, la función responde 401 siempre.
+2. Despliega (la función valida la clave ella misma, por eso sin JWT):
+   ```bash
+   supabase functions deploy chambitas-mcp --no-verify-jwt
+   ```
+   URL: `https://<proyecto>.supabase.co/functions/v1/chambitas-mcp`
+3. En claude.ai: **Settings → Connectors → Add custom connector**, pega la URL, elige autenticación
+   por **API key** (se envía como `Authorization: Bearer`; también se acepta el header `x-api-key`). La clave nunca va en la URL.
+
+Funciona en web, escritorio y móvil.
+
 ## Comandos
 
 ```powershell
