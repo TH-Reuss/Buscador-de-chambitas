@@ -126,6 +126,17 @@ describe('listarOfertas() --publicadas', () => {
   });
 });
 
+describe('listarOfertas() — ventana explícita con filtros', () => {
+  test('con filtros y --horas, si no hay nada en la ventana NO cae a la última tanda', () => {
+    const l = listarOfertas(
+      [oferta('vieja', { estado: 'postulada', encontrada_en: hace(100) })],
+      { horas: 48, todas: false, estados: ['postulada'], ahora: AHORA }
+    );
+    assert.deepEqual(filas(l), []);
+    assert.match(l[0], /encontradas en las últimas 48 h/);
+  });
+});
+
 describe('leerOpcionesListar()', () => {
   test('por defecto 24 h y no todas', () => {
     assert.deepEqual(leerOpcionesListar([]), { horas: 24, todas: false });
