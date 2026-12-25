@@ -11,4 +11,7 @@ export interface Almacen {
   // Upsert por `id` de SOLO las ofertas dadas: reemplaza las que existen, agrega las nuevas
   // al final y deja intactas las demás.
   guardarOfertas(cambiadas: Oferta[]): Promise<void>;
+  // Nombres de los perfiles que existen en este almacén ('' = el perfil por defecto), ordenados
+  // con '' primero. No depende del perfil con el que se creó el almacén.
+  listarPerfiles(): Promise<string[]>;
 }

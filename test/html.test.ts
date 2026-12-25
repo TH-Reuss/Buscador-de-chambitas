@@ -21,7 +21,8 @@ class FechaFija extends Date {
 // para probar la lógica de fechas y orden de la lista.
 function cargarPanel(ofertas: any[]) {
   const html = paginaHtml();
-  const script = html.match(/<script>([^]*)<\/script>/)![1];
+  // la barra de navegación y la lógica de la lista van en <script> separados: se ejecutan juntos
+  const script = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   const elementos: Record<string, any> = {};
   const el = (id: string) => (elementos[id] ??= { innerHTML: '', textContent: '', value: '' });
   const ctx = vm.createContext({

@@ -2,8 +2,11 @@ import http from 'http';
 import { cambiarEstado, marcarVisitada } from './store';
 import { Almacen } from './almacen';
 import { Estado } from './tipos';
-import { paginaHtml } from './html';
+import { paginaHtml, paginaPortalesHtml } from './html';
+import { PORTALES, estadoPortales, actualizarFuentesYaml } from './portales';
+import { parsearPerfil } from './perfil';
 import { generarCsv } from './exportar';
+import { sanear } from './args';
 
 // El panel solo escucha en la máquina local (la URL que se imprime sigue siendo localhost).
 export const HOST_PANEL = '127.0.0.1';
@@ -57,10 +60,99 @@ function leerCuerpo<T>(
 
 const idValido = (d: Record<string, unknown>) => typeof d.id === 'string' && d.id !== '';
 
-// El servidor HTTP del panel (sin escuchar todavía). `perfil` solo cambia el nombre del CSV.
-export function crearServidorPanel(almacen: Almacen, perfil?: string): http.Server {
-  // Cola de mutaciones: cada clic carga, modifica y guarda dentro de la cola, así dos clics
-  // seguidos nunca guardan una copia vieja encima de la del otro. Un fallo no frena la cola.
+const SIN_PERFIL = 'No encontré el perfil guardado. Crea tu profile.yaml (copia profile.example.yaml) y vuelve a abrir esta página.';
+
+// Valida el cuerpo de POST /api/portales: { fuentes: { clave: boolean, ... } } con claves conocidas.
+function validarFuentes(d: Record<string, unknown>): { fuentes: Record<string, boolean> } | string {
+  const f = d.fuentes;
+  if (f === null || typeof f !== 'object' || Array.isArray(f)) return 'Se necesita fuentes: un objeto { portal: true/false }';
+  const entradas = Object.entries(f as Record<string, unknown>);
+  if (entradas.length === 0) return 'No hay cambios que guardar';
+  const claves = PORTALES.map((p) => p.clave);
+  for (const [k, v] of entradas) {
+    if (!claves.includes(k)) return `Portal desconocido: "${k}". Los válidos son: ${claves.join(', ')}`;
+    if (typeof v !== 'boolean') return `El valor de "${k}" debe ser true o false`;
+  }
+  return { fuentes: f as Record<string, boolean> };
+}
+
+// Dónde se guardan los portales: cada destino tiene su propio YAML de perfil. Sin `almacen`
+// el destino no está disponible y `motivo` dice por qué (nunca incluye credenciales).
+export interface DestinoPerfil {
+  nombre: 'local' | 'nube';
+  almacen?: Almacen;
+  motivo?: string;
+}
+
+export interface ResultadoDestino {
+  nombre: string;
+  ok: boolean;
+  motivo?: string;
+}
+
+// Guarda el cambio de fuentes en un destino. Nunca lanza: devuelve el resultado y, si guardó, el YAML nuevo.
+async function guardarEnDestino(d: DestinoPerfil, fuentes: Record<string, boolean>): Promise<{ r: ResultadoDestino; yaml?: string }> {
+  if (!d.almacen) return { r: { nombre: d.nombre, ok: false, motivo: d.motivo ?? 'no disponible' } };
+  try {
+    const texto = await d.almacen.leerPerfilYaml();
+    if (texto === null) return { r: { nombre: d.nombre, ok: false, motivo: `no existe el perfil en ${d.nombre}` } };
+    let nuevo: string;
+    try {
+      nuevo = actualizarFuentesYaml(texto, fuentes);
+      parsearPerfil(nuevo); // el resultado tiene que seguir siendo un perfil válido
+    } catch (e) {
+      return { r: { nombre: d.nombre, ok: false, motivo: e instanceof Error ? e.message : String(e) } };
+    }
+    await d.almacen.guardarPerfilYaml(nuevo);
+    return { r: { nombre: d.nombre, ok: true }, yaml: nuevo };
+  } catch {
+    // El error crudo del almacén puede traer URLs o detalles internos: no se expone.
+    return { r: { nombre: d.nombre, ok: false, motivo: `no se pudo guardar en ${d.nombre}` } };
+  }
+}
+
+// Qué almacén y qué destinos de portales usa cada perfil ('' = el perfil por defecto).
+export type FabricaPerfil = (perfil: string) => { almacen: Almacen; destinos: DestinoPerfil[] };
+
+// De dónde sale la lista de perfiles del selector. Sin `nube` (p. ej. faltan credenciales) se
+// listan solo los locales y se avisa.
+export interface ListadoresPerfiles {
+  local?: () => Promise<string[]>;
+  nube?: () => Promise<string[]>;
+}
+
+// Mismo criterio que --perfil (args.ts): minúsculas, números, guion y guion bajo. Pero aquí un
+// nombre que el saneado cambiaría (ej. "a/b") se rechaza en vez de arreglarlo en silencio: la
+// URL podría terminar apuntando a los datos equivocados. Máximo 40, como en la nube.
+export function perfilDeConsulta(crudo: string | null, inicial: string): string | { error: string } {
+  if (crudo === null) return inicial;
+  const n = crudo.trim().toLowerCase();
+  if (n === '') return '';
+  if (n.length > 40 || sanear(n) !== n) {
+    return { error: 'El nombre de perfil no es válido: usa solo letras, números, guion o guion bajo (máximo 40).' };
+  }
+  return n;
+}
+
+const RUTAS_CON_PERFIL = new Set(['/', '/portales', '/api/portales', '/api/ofertas', '/api/exportar', '/api/visitar', '/api/accion', '/api/perfiles']);
+const AVISO_NUBE = 'No pude leer la lista de perfiles de la nube; se muestran solo los locales.';
+
+// El servidor HTTP del panel (sin escuchar todavía). `fabrica` entrega el almacén y los destinos
+// de cada perfil (se crean la primera vez que se piden y se guardan); `inicial` es el perfil que
+// se usa cuando la URL no trae ?perfil=; `modo` es el texto del almacenamiento activo.
+export function crearServidorPanel(fabrica: FabricaPerfil, inicial: string = '', modo?: string, listadores: ListadoresPerfiles = {}): http.Server {
+  const cache = new Map<string, ReturnType<FabricaPerfil>>();
+  const deperfil = (perfil: string) => {
+    let v = cache.get(perfil);
+    if (!v) {
+      v = fabrica(perfil);
+      cache.set(perfil, v);
+    }
+    return v;
+  };
+  // Cola de mutaciones GLOBAL (de todos los perfiles): cada clic carga, modifica y guarda dentro
+  // de la cola, así dos clics seguidos nunca guardan una copia vieja encima de la del otro.
+  // Un fallo no frena la cola.
   let cola: Promise<unknown> = Promise.resolve();
   const enCola = <T>(tarea: () => Promise<T>): Promise<T> => {
     const r = cola.then(tarea);
@@ -68,12 +160,103 @@ export function crearServidorPanel(almacen: Almacen, perfil?: string): http.Serv
     return r;
   };
 
+  // Lista de perfiles = unión de los locales y los de la nube. La nube nunca tumba la llamada.
+  async function listaPerfiles(): Promise<{ perfiles: { nombre: string; etiqueta: string; local: boolean; nube: boolean }[]; aviso?: string }> {
+    const local = new Set(await (listadores.local ? listadores.local() : Promise.resolve([])));
+    let nube = new Set<string>();
+    let aviso: string | undefined;
+    if (!listadores.nube) aviso = AVISO_NUBE;
+    else {
+      try {
+        nube = new Set(await listadores.nube());
+      } catch {
+        aviso = AVISO_NUBE; // el error crudo puede traer URLs o detalles internos: no se expone
+      }
+    }
+    const nombres = [...new Set([...local, ...nube])].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a < b ? -1 : a > b ? 1 : 0));
+    return {
+      perfiles: nombres.map((nombre) => ({ nombre, etiqueta: nombre === '' ? 'por defecto' : nombre, local: local.has(nombre), nube: nube.has(nombre) })),
+      ...(aviso ? { aviso } : {}),
+    };
+  }
+
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
+    // Todas las rutas conocidas leen el perfil de ?perfil= (sin él, el inicial).
+    let perfil = inicial;
+    if (RUTAS_CON_PERFIL.has(url.pathname)) {
+      const p = perfilDeConsulta(url.searchParams.get('perfil'), inicial);
+      if (typeof p !== 'string') return enviarJson(res, { ok: false, error: p.error }, 400);
+      perfil = p;
+    }
+
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(paginaHtml());
+      res.end(paginaHtml(perfil));
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/portales') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(paginaPortalesHtml(perfil));
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/perfiles') {
+      listaPerfiles()
+        .then((l) => enviarJson(res, { actual: perfil, ...l }))
+        .catch((e) => enviarError(res, e));
+      return;
+    }
+
+    // Desde aquí todas las rutas necesitan el almacén del perfil.
+    let almacen: Almacen;
+    let destinosPortales: DestinoPerfil[];
+    if (RUTAS_CON_PERFIL.has(url.pathname)) {
+      try {
+        ({ almacen, destinos: destinosPortales } = deperfil(perfil));
+      } catch (e) {
+        return enviarError(res, e);
+      }
+    } else {
+      res.writeHead(404);
+      res.end('No encontrado');
+      return;
+    }
+
+    // Portales de búsqueda = claves de `fuentes:` del perfil.
+    if (req.method === 'GET' && url.pathname === '/api/portales') {
+      almacen
+        .leerPerfilYaml()
+        .then((texto) =>
+          texto === null
+            ? enviarJson(res, { ok: false, error: SIN_PERFIL }, 404)
+            : enviarJson(res, {
+                ok: true,
+                modo: modo ?? null,
+                portales: estadoPortales(texto),
+                destinos: destinosPortales.map((d) => ({ nombre: d.nombre, disponible: !!d.almacen, ...(d.almacen ? {} : { motivo: d.motivo ?? 'no disponible' }) })),
+              })
+        )
+        .catch((e) => enviarError(res, e));
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/portales') {
+      leerCuerpo(req, res, validarFuentes, ({ fuentes }) =>
+        enCola(async () => {
+          const resultados: ResultadoDestino[] = [];
+          let yamlGuardado: string | undefined; // del primer destino que guardó (el activo va primero)
+          for (const d of destinosPortales) {
+            const { r, yaml } = await guardarEnDestino(d, fuentes);
+            resultados.push(r);
+            if (yaml !== undefined && yamlGuardado === undefined) yamlGuardado = yaml;
+          }
+          if (yamlGuardado === undefined) return enviarJson(res, { ok: false, error: 'No se pudo guardar en ningún destino', resultados }, 502);
+          enviarJson(res, { ok: true, modo: modo ?? null, portales: estadoPortales(yamlGuardado), resultados });
+        })
+      );
       return;
     }
 

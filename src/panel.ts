@@ -1,8 +1,10 @@
 import { spawn } from 'child_process';
-import { obtenerAlmacen, textoModo, leerModo } from './almacen';
+import { obtenerAlmacen, textoModo, leerModo, leerConfigNube } from './almacen';
+import { crearAlmacenLocal } from './almacen/local';
+import { crearAlmacenNube } from './almacen/nube';
 import { cargarEnv } from './env';
 import { perfilArg } from './args';
-import { crearServidorPanel, contarOfertas, lineasInicioPanel, HOST_PANEL } from './panelserver';
+import { crearServidorPanel, DestinoPerfil, FabricaPerfil, ListadoresPerfiles, contarOfertas, lineasInicioPanel, HOST_PANEL } from './panelserver';
 
 const PUERTO = 4321;
 
@@ -26,7 +28,41 @@ function abrirNavegador(url: string) {
   else spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
 }
 
-const servidor = crearServidorPanel(almacen, PERFIL);
+// Los portales se guardan en local Y en la nube, sea cual sea el modo activo (el activo va primero).
+function destinosPortales(perfil: string | undefined, almacen: ReturnType<typeof obtenerAlmacen>): DestinoPerfil[] {
+  const local: DestinoPerfil = { nombre: 'local', almacen: leerModo() === 'local' ? almacen : crearAlmacenLocal(perfil) };
+  let nube: DestinoPerfil;
+  if (leerModo() === 'nube') nube = { nombre: 'nube', almacen };
+  else {
+    try {
+      nube = { nombre: 'nube', almacen: crearAlmacenNube(leerConfigNube(), perfil) };
+    } catch {
+      nube = { nombre: 'nube', motivo: 'faltan credenciales de Supabase' };
+    }
+  }
+  return leerModo() === 'nube' ? [nube, local] : [local, nube];
+}
+
+// Un almacén (y sus destinos de portales) por perfil; '' = el perfil por defecto.
+const fabrica: FabricaPerfil = (p) => {
+  const perfil = p === '' ? undefined : p;
+  const a = obtenerAlmacen(perfil);
+  return { almacen: a, destinos: destinosPortales(perfil, a) };
+};
+
+// Lista de perfiles del selector: los archivos locales y, si hay credenciales, los de la nube.
+function listadores(): ListadoresPerfiles {
+  let nube: ListadoresPerfiles['nube'];
+  try {
+    const cfg = leerConfigNube();
+    nube = () => crearAlmacenNube(cfg).listarPerfiles();
+  } catch {
+    nube = undefined; // sin credenciales: el panel avisa y lista solo los locales
+  }
+  return { local: () => crearAlmacenLocal().listarPerfiles(), nube };
+}
+
+const servidor = crearServidorPanel(fabrica, PERFIL ?? '', textoModo(), listadores());
 
 // Si el puerto ya está ocupado (típico: dejaste otro panel abierto), avisamos
 // claro en vez de fallar en silencio y que el navegador muestre el panel viejo.

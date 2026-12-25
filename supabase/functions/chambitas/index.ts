@@ -5,6 +5,7 @@
 //   POST /chambitas/ofertas            {perfil?, ofertas: Oferta[]} → {ofertas} fusionadas (migración/sincronización)
 //   GET  /chambitas/perfil?nombre=X    → YAML del perfil + Last-Modified (404 si no existe)
 //   PUT  /chambitas/perfil?nombre=X    cuerpo = YAML → lo guarda en la tabla perfiles
+//   GET  /chambitas/perfiles           → {perfiles} nombres de los perfiles guardados, ordenados
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const URL_PROYECTO = Deno.env.get('SUPABASE_URL')!;
@@ -75,6 +76,12 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.rpc('sincronizar_ofertas', { p_perfil: perfil, p_ofertas: cuerpo.ofertas });
       if (error) return json({ error: `base de datos: ${error.message}` }, 500);
       return json({ ofertas: data ?? [] });
+    }
+
+    if (ruta === '/perfiles' && req.method === 'GET') {
+      const { data, error } = await admin.from('perfiles').select('nombre').order('nombre');
+      if (error) return json({ error: `base de datos: ${error.message}` }, 500);
+      return json({ perfiles: (data ?? []).map((f) => f.nombre) });
     }
 
     if (ruta === '/perfil') {

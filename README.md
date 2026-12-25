@@ -149,7 +149,29 @@ Para crear un perfil nuevo, copia `profile.example.yaml` a `profile.qa.yaml`
 perfil, se crea su `data/ofertas.<nombre>.json` solo. Cambiar las skills de un
 perfil **no toca** las listas de los otros.
 
-> El panel usa el puerto fijo 4321, así que revisa **un perfil a la vez**.
+> El panel usa el puerto fijo 4321, pero puedes cambiar de perfil sin reiniciarlo (ver abajo).
+
+### Barra de navegación y selector de perfil
+
+Arriba de cada página del panel hay una barra con **📋 Ofertas** y **⚙️ Portales** (la
+página actual va resaltada) y un selector **Perfil**. El selector lista los perfiles locales
+(`profile.<nombre>.yaml`) y los de la nube, marcados `(local)`, `(nube)` o `(local y nube)`;
+al elegir uno, la página se recarga con ese perfil. El perfil viaja en la URL como
+`?perfil=<nombre>` (por ejemplo `http://localhost:4321/?perfil=qa`; `?perfil=` vacío es el
+perfil por defecto). Sin `?perfil=` se usa el que pasaste a `npm run panel -- --perfil`.
+Un nombre inválido da error 400. Si la nube no responde, el selector muestra solo los locales con un aviso.
+
+## Elegir en qué portales buscar (panel)
+
+En el panel, la pestaña **⚙️ Portales** de la barra de navegación abre `/portales`: una lista
+de los 8 portales con un interruptor cada uno. Al darle **Guardar** se editan solo las líneas
+de `fuentes:` de tu perfil (el resto del archivo y tus comentarios quedan igual). Los cambios
+aplican a la **próxima** `npm run scrapear`. El cambio se guarda **en local y en la nube
+(Supabase) a la vez**, sin importar el modo activo, así la búsqueda programada en la nube y
+la de tu máquina quedan iguales. Cada lado conserva el resto de su perfil. Si faltan
+`SUPABASE_URL` / `CHAMBITAS_SYNC_KEY`, o el perfil no existe en uno de los lados, ese lado se
+omite y la página lo avisa (⚠️) bajo el botón; mientras se guarde en al menos uno, el cambio vale. Si tu `fuentes:` está escrito con llaves en una
+sola línea (`fuentes: { ... }`), pásalo a formato de bloque para poder editarlo desde aquí.
 
 ## Modo de almacenamiento: local o nube
 
