@@ -136,7 +136,9 @@ export function listarOfertas(ofertas: Oferta[], opts: OpcionesListar): string[]
     const desde = (opts.ahora ?? Date.now()) - opts.horas * 3600e3;
     lista = pool.filter((o) => Date.parse(o.encontrada_en) >= desde);
     ventana = `encontradas en las últimas ${opts.horas} h`;
-    if (lista.length === 0 && pool.length > 0) {
+    // La caída a la última tanda es solo para la consulta por defecto (sin filtros): con filtros, la
+    // ventana pedida se respeta aunque quede vacía.
+    if (!hayFiltro && lista.length === 0 && pool.length > 0) {
       const ultima = Math.max(...pool.map((o) => Date.parse(o.encontrada_en) || 0));
       lista = pool.filter((o) => Date.parse(o.encontrada_en) >= ultima - 3600e3);
       ventana = `de la última búsqueda (${new Date(ultima).toISOString().slice(0, 16)})`;
