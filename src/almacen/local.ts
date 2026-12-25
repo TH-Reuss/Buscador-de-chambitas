@@ -43,6 +43,18 @@ export function crearAlmacenLocal(perfil?: string, dirBase: string = process.cwd
       }
       escribirAtomico(rutaPerfil, yaml);
     },
+    async listarPerfiles() {
+      // profile.yaml → '' ; profile.<nombre>.yaml → nombre. Los .bak, .example y demás se ignoran.
+      const nombres: string[] = [];
+      for (const e of fs.readdirSync(dirBase, { withFileTypes: true })) {
+        if (!e.isFile()) continue;
+        const m = /^profile(?:\.([a-z0-9_-]{1,40}))?\.yaml$/.exec(e.name);
+        if (!m) continue;
+        const n = m[1] ?? '';
+        if (n !== 'example') nombres.push(n);
+      }
+      return nombres.sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a < b ? -1 : a > b ? 1 : 0));
+    },
     async cargarOfertas() {
       return leerOfertas();
     },

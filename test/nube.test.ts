@@ -307,3 +307,36 @@ describe('almacén nube — cuerpos de respuesta', () => {
     assert.equal(f.llamadas.length, 1);
   });
 });
+
+describe('almacén nube — listarPerfiles', () => {
+  test('GET /perfiles con x-api-key y devuelve la lista', async () => {
+    const f = falso({ cuerpo: { perfiles: ['', 'qa'] } });
+    const r = await crearAlmacenNube(CONFIG, 'otro', f.fn).listarPerfiles();
+    assert.deepEqual(r, ['', 'qa']);
+    assert.equal(f.llamadas.length, 1);
+    assert.equal(f.llamadas[0].url, 'https://abc.supabase.co/functions/v1/chambitas/perfiles');
+    assert.equal(f.llamadas[0].init.method ?? 'GET', 'GET');
+    assert.equal(cabecera(f.llamadas[0], 'x-api-key'), CLAVE);
+  });
+
+  test('una respuesta sin lista de textos lanza', async () => {
+    await assert.rejects(crearAlmacenNube(CONFIG, undefined, falso({ cuerpo: { otra: 1 } }).fn).listarPerfiles(), /lista de perfiles/);
+    await assert.rejects(crearAlmacenNube(CONFIG, undefined, falso({ cuerpo: { perfiles: [1] } }).fn).listarPerfiles(), /lista de perfiles/);
+  });
+
+  test('401 lanza sin mostrar la llave', async () => {
+    const f = falso({ status: 401, texto: `no autorizado ${CLAVE}` });
+    await assert.rejects(crearAlmacenNube(CONFIG, undefined, f.fn).listarPerfiles(), (e: Error) => {
+      assert.match(e.message, /401/);
+      assert.ok(!e.message.includes(CLAVE));
+      return true;
+    });
+  });
+
+  test('reintenta un 503 y luego responde', async () => {
+    const f = falso({ status: 503 }, { cuerpo: { perfiles: ['qa'] } });
+    const r = await crearAlmacenNube(CONFIG, undefined, f.fn, { esperar: async () => {} }).listarPerfiles();
+    assert.deepEqual(r, ['qa']);
+    assert.equal(f.llamadas.length, 2);
+  });
+});

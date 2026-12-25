@@ -135,3 +135,31 @@ describe('obtenerAlmacen()', () => {
     assert.equal(await a.leerPerfilYaml(), null);
   });
 });
+
+describe('almacén local — listarPerfiles', () => {
+  const crear = (...nombres: string[]) => nombres.forEach((n) => fs.writeFileSync(path.join(dir, n), 'nombre: x\n'));
+
+  test('sin archivos de perfil → lista vacía', async () => {
+    assert.deepEqual(await crearAlmacenLocal(undefined, dir).listarPerfiles(), []);
+  });
+
+  test('lista profile.yaml como "" y profile.<x>.yaml por nombre, ordenados con "" primero', async () => {
+    crear('profile.yaml', 'profile.zeta.yaml', 'profile.qa.yaml', 'profile.a_b-1.yaml');
+    assert.deepEqual(await crearAlmacenLocal('qa', dir).listarPerfiles(), ['', 'a_b-1', 'qa', 'zeta']);
+  });
+
+  test('sin profile.yaml el default no aparece', async () => {
+    crear('profile.qa.yaml');
+    assert.deepEqual(await crearAlmacenLocal(undefined, dir).listarPerfiles(), ['qa']);
+  });
+
+  test('ignora .bak, .example, .nube.bak y nombres que no cumplen la regla', async () => {
+    crear(
+      'profile.yaml', 'profile.example.yaml', 'profile.yaml.bak', 'profile.qa.yaml.bak', 'profile.qa.nube.bak',
+      'profile.nube.bak', 'profile.MAYUS.yaml', 'profile..yaml', 'profile.con espacio.yaml', 'profile.a.b.yaml',
+      'otro.yaml', 'profile.yaml.tmp-123', 'profile.ok.yaml'
+    );
+    fs.mkdirSync(path.join(dir, 'profile.carpeta.yaml'));
+    assert.deepEqual(await crearAlmacenLocal(undefined, dir).listarPerfiles(), ['', 'ok']);
+  });
+});

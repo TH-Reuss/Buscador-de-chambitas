@@ -48,6 +48,7 @@ function almacenEspia() {
     async guardarPerfilYaml() {},
     async cargarOfertas() { accesos.cargar++; return [oferta('1')]; },
     async guardarOfertas() { accesos.guardar++; },
+    async listarPerfiles() { return []; },
   };
   return { a, accesos };
 }
@@ -156,6 +157,7 @@ describe('panel — mutaciones serializadas', () => {
         await pausa();
         return copia;
       },
+      async listarPerfiles() { return []; },
       async guardarOfertas(cambiadas) {
         await pausa();
         for (const c of cambiadas) {
@@ -264,6 +266,7 @@ function almacenPerfil(yamlInicial: string | null) {
     },
     async cargarOfertas() { return []; },
     async guardarOfertas() {},
+    async listarPerfiles() { return []; },
   };
   return { a, est };
 }
@@ -367,6 +370,7 @@ describe('panel — portales en local y nube', () => {
     async guardarPerfilYaml() { throw new Error(msg); },
     async cargarOfertas() { return []; },
     async guardarOfertas() {},
+    async listarPerfiles() { return []; },
   });
 
   test('guarda en local y nube, cada uno conserva su contenido', async () => {

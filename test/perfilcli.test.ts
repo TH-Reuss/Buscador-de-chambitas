@@ -96,6 +96,7 @@ describe('guardarPerfil() — respaldo en modo nube', () => {
       async guardarPerfilYaml(y: string) { yaml = y; },
       async cargarOfertas() { return []; },
       async guardarOfertas() {},
+      async listarPerfiles() { return []; },
     };
     return { a, actual: () => yaml };
   };

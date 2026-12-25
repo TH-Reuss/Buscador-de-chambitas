@@ -8,6 +8,7 @@ import { Almacen } from './puerto';
 //   PUT  /ofertas           → upsert por id (la más reciente gana; una vieja nunca pisa)
 //   POST /ofertas           → fusiona y devuelve la lista completa (migración)
 //   GET/PUT /perfil?nombre= → YAML del perfil
+//   GET  /perfiles          → { perfiles: string[] } nombres de los perfiles guardados
 // Solo usa `fetch` (Node 18+); el tercer parámetro permite reemplazarlo en los tests.
 
 export interface ConfigNube {
@@ -44,6 +45,7 @@ export function crearAlmacenNube(
   const nombre = nombrePerfil(perfil) ?? '';
   const base = `${config.url.replace(/\/+$/, '')}/functions/v1/chambitas`;
   const urlOfertas = `${base}/ofertas`;
+  const urlPerfiles = `${base}/perfiles`;
   const urlPerfil = `${base}/perfil?nombre=${encodeURIComponent(nombre)}`;
   const esperar = opciones.esperar ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)));
 
@@ -150,6 +152,22 @@ export function crearAlmacenNube(
         { method: 'PUT', headers: { 'Content-Type': 'text/yaml' }, body: yaml },
         exito('guardar el perfil')
       );
+    },
+    async listarPerfiles() {
+      return pedir('listar los perfiles', urlPerfiles, {}, async (res) => {
+        if (!res.ok) throw await fallo('listar los perfiles', res);
+        let datos: { perfiles?: unknown } | null = null;
+        try {
+          datos = JSON.parse(await leerTexto('listar los perfiles', res)) as { perfiles?: unknown } | null;
+        } catch {
+          datos = null;
+        }
+        const l = datos?.perfiles;
+        if (!Array.isArray(l) || !l.every((x) => typeof x === 'string')) {
+          throw new Error('listar los perfiles: la nube respondió algo que no es una lista de perfiles.');
+        }
+        return l as string[];
+      });
     },
     async fechaPerfil() {
       return pedir('revisar la fecha del perfil', urlPerfil, {}, async (res) => {
