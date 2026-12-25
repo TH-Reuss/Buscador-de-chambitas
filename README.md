@@ -151,6 +151,15 @@ perfil **no toca** las listas de los otros.
 
 > El panel usa el puerto fijo 4321, así que revisa **un perfil a la vez**.
 
+## Elegir en qué portales buscar (panel)
+
+En el panel, el botón **⚙️ Portales** (arriba, junto al título) abre `/portales`: una lista
+de los 8 portales con un interruptor cada uno. Al darle **Guardar** se editan solo las líneas
+de `fuentes:` de tu perfil (el resto del archivo y tus comentarios quedan igual). Los cambios
+aplican a la **próxima** `npm run scrapear`; con `CHAMBITAS_ALMACENAMIENTO=nube` también
+afectan la búsqueda programada en la nube. Si tu `fuentes:` está escrito con llaves en una
+sola línea (`fuentes: { ... }`), pásalo a formato de bloque para poder editarlo desde aquí.
+
 ## Modo de almacenamiento: local o nube
 
 El perfil y las ofertas viven en **un solo lugar**, que eliges con la variable

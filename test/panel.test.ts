@@ -251,3 +251,102 @@ describe('panel — arranque', () => {
     assert.match(l, /No pude contar/);
   });
 });
+
+// ---- Página de portales ----
+function almacenPerfil(yamlInicial: string | null) {
+  const est = { yaml: yamlInicial, guardados: 0, enCurso: 0, maxEnCurso: 0 };
+  const a: Almacen = {
+    async leerPerfilYaml() { return est.yaml; },
+    async guardarPerfilYaml(t: string) {
+      est.enCurso++; est.maxEnCurso = Math.max(est.maxEnCurso, est.enCurso);
+      await new Promise((r) => setTimeout(r, 15));
+      est.yaml = t; est.guardados++; est.enCurso--;
+    },
+    async cargarOfertas() { return []; },
+    async guardarOfertas() {},
+  };
+  return { a, est };
+}
+
+const PERFIL_YAML = `# perfil\nnombre: Ana\nfuentes:\n  getonboard: true  # api\n  linkedin: false\nskills: [ts]\n`;
+
+describe('panel — portales', () => {
+  test('GET /portales sirve la página HTML sin recursos externos', async () => {
+    await levantar(almacenPerfil(PERFIL_YAML).a);
+    const r = await fetch(base + '/portales');
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type') ?? '', /text\/html/);
+    const html = await r.text();
+    assert.match(html, /Portales de búsqueda/);
+    assert.match(html, /Volver al panel/);
+    assert.ok(!/(src|href)=["']https?:/.test(html));
+    assert.match(await (await fetch(base + '/')).text(), /href="\/portales"/);
+    // el script inline debe ser JavaScript válido
+    assert.doesNotThrow(() => new Function(html.split('<script>')[1].split('</script>')[0]));
+  });
+
+  test('GET /api/portales lista los 8 portales con su estado y el modo', async () => {
+    const { a } = almacenPerfil(PERFIL_YAML);
+    servidor = crearServidorPanel(a, undefined, 'Almacenamiento: local (archivos)');
+    await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
+    base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
+    const j: any = await (await fetch(base + '/api/portales')).json();
+    assert.equal(j.portales.length, 8);
+    const act = Object.fromEntries(j.portales.map((p: any) => [p.clave, p.activo]));
+    assert.equal(act.getonboard, true);
+    assert.equal(act.linkedin, false);
+    assert.equal(act.bebee, false);
+    assert.equal(j.modo, 'Almacenamiento: local (archivos)');
+  });
+
+  test('sin perfil guardado → 404 con mensaje claro (GET y POST)', async () => {
+    await levantar(almacenPerfil(null).a);
+    const g = await fetch(base + '/api/portales');
+    assert.equal(g.status, 404);
+    assert.match(((await g.json()) as any).error, /perfil/i);
+    assert.equal((await post('/api/portales', '{"fuentes":{"bebee":true}}')).status, 404);
+  });
+
+  test('POST cambia solo las líneas de fuentes y devuelve la lista nueva', async () => {
+    const { a, est } = almacenPerfil(PERFIL_YAML);
+    await levantar(a);
+    const r = await post('/api/portales', '{"fuentes":{"linkedin":true,"bebee":true}}');
+    assert.equal(r.status, 200);
+    const j: any = await r.json();
+    assert.equal(j.ok, true);
+    assert.equal(j.portales.find((p: any) => p.clave === 'linkedin').activo, true);
+    assert.equal(est.yaml, `# perfil\nnombre: Ana\nfuentes:\n  getonboard: true  # api\n  linkedin: true\n  bebee: true\nskills: [ts]\n`);
+  });
+
+  test('POST inválido → 400 sin guardar', async () => {
+    const { a, est } = almacenPerfil(PERFIL_YAML);
+    await levantar(a);
+    for (const c of ['{}', '{"fuentes":null}', '{"fuentes":[]}', '{"fuentes":{"xyz":true}}', '{"fuentes":{"bebee":"si"}}', '{"fuentes":{}}', 'null', '{roto']) {
+      assert.equal((await post('/api/portales', c)).status, 400, c);
+    }
+    assert.equal(est.guardados, 0);
+    assert.equal(est.yaml, PERFIL_YAML);
+  });
+
+  test('POST con fuentes en estilo llaves → 400 con explicación', async () => {
+    const { a, est } = almacenPerfil('nombre: Ana\nfuentes: {}\n');
+    await levantar(a);
+    const r = await post('/api/portales', '{"fuentes":{"bebee":true}}');
+    assert.equal(r.status, 400);
+    assert.match(((await r.json()) as any).error, /bloque/i);
+    assert.equal(est.guardados, 0);
+  });
+
+  test('las mutaciones se serializan: dos POST seguidos no se pisan', async () => {
+    const { a, est } = almacenPerfil(PERFIL_YAML);
+    await levantar(a);
+    const rs = await Promise.all([
+      post('/api/portales', '{"fuentes":{"bebee":true}}'),
+      post('/api/portales', '{"fuentes":{"laborum":true}}'),
+    ]);
+    assert.deepEqual(rs.map((r) => r.status), [200, 200]);
+    assert.equal(est.maxEnCurso, 1);
+    assert.match(est.yaml!, /bebee: true/);
+    assert.match(est.yaml!, /laborum: true/);
+  });
+});

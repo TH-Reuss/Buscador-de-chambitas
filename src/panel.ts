@@ -26,7 +26,7 @@ function abrirNavegador(url: string) {
   else spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
 }
 
-const servidor = crearServidorPanel(almacen, PERFIL);
+const servidor = crearServidorPanel(almacen, PERFIL, textoModo());
 
 // Si el puerto ya está ocupado (típico: dejaste otro panel abierto), avisamos
 // claro en vez de fallar en silencio y que el navegador muestre el panel viejo.
