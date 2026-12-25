@@ -75,9 +75,46 @@ function validarFuentes(d: Record<string, unknown>): { fuentes: Record<string, b
   return { fuentes: f as Record<string, boolean> };
 }
 
+// Dónde se guardan los portales: cada destino tiene su propio YAML de perfil. Sin `almacen`
+// el destino no está disponible y `motivo` dice por qué (nunca incluye credenciales).
+export interface DestinoPerfil {
+  nombre: 'local' | 'nube';
+  almacen?: Almacen;
+  motivo?: string;
+}
+
+export interface ResultadoDestino {
+  nombre: string;
+  ok: boolean;
+  motivo?: string;
+}
+
+// Guarda el cambio de fuentes en un destino. Nunca lanza: devuelve el resultado y, si guardó, el YAML nuevo.
+async function guardarEnDestino(d: DestinoPerfil, fuentes: Record<string, boolean>): Promise<{ r: ResultadoDestino; yaml?: string }> {
+  if (!d.almacen) return { r: { nombre: d.nombre, ok: false, motivo: d.motivo ?? 'no disponible' } };
+  try {
+    const texto = await d.almacen.leerPerfilYaml();
+    if (texto === null) return { r: { nombre: d.nombre, ok: false, motivo: `no existe el perfil en ${d.nombre}` } };
+    let nuevo: string;
+    try {
+      nuevo = actualizarFuentesYaml(texto, fuentes);
+      parsearPerfil(nuevo); // el resultado tiene que seguir siendo un perfil válido
+    } catch (e) {
+      return { r: { nombre: d.nombre, ok: false, motivo: e instanceof Error ? e.message : String(e) } };
+    }
+    await d.almacen.guardarPerfilYaml(nuevo);
+    return { r: { nombre: d.nombre, ok: true }, yaml: nuevo };
+  } catch {
+    // El error crudo del almacén puede traer URLs o detalles internos: no se expone.
+    return { r: { nombre: d.nombre, ok: false, motivo: `no se pudo guardar en ${d.nombre}` } };
+  }
+}
+
 // El servidor HTTP del panel (sin escuchar todavía). `perfil` solo cambia el nombre del CSV;
-// `modo` es el texto del almacenamiento activo, que la página de portales muestra.
-export function crearServidorPanel(almacen: Almacen, perfil?: string, modo?: string): http.Server {
+// `modo` es el texto del almacenamiento activo. `destinos` son los perfiles donde guarda la
+// página de portales, el activo primero (sin definir: solo el almacén principal, como "local").
+export function crearServidorPanel(almacen: Almacen, perfil?: string, modo?: string, destinos?: DestinoPerfil[]): http.Server {
+  const destinosPortales: DestinoPerfil[] = destinos ?? [{ nombre: 'local', almacen }];
   // Cola de mutaciones: cada clic carga, modifica y guarda dentro de la cola, así dos clics
   // seguidos nunca guardan una copia vieja encima de la del otro. Un fallo no frena la cola.
   let cola: Promise<unknown> = Promise.resolve();
@@ -109,7 +146,12 @@ export function crearServidorPanel(almacen: Almacen, perfil?: string, modo?: str
         .then((texto) =>
           texto === null
             ? enviarJson(res, { ok: false, error: SIN_PERFIL }, 404)
-            : enviarJson(res, { ok: true, modo: modo ?? null, portales: estadoPortales(texto) })
+            : enviarJson(res, {
+                ok: true,
+                modo: modo ?? null,
+                portales: estadoPortales(texto),
+                destinos: destinosPortales.map((d) => ({ nombre: d.nombre, disponible: !!d.almacen, ...(d.almacen ? {} : { motivo: d.motivo ?? 'no disponible' }) })),
+              })
         )
         .catch((e) => enviarError(res, e));
       return;
@@ -118,17 +160,15 @@ export function crearServidorPanel(almacen: Almacen, perfil?: string, modo?: str
     if (req.method === 'POST' && url.pathname === '/api/portales') {
       leerCuerpo(req, res, validarFuentes, ({ fuentes }) =>
         enCola(async () => {
-          const texto = await almacen.leerPerfilYaml();
-          if (texto === null) return enviarJson(res, { ok: false, error: SIN_PERFIL }, 404);
-          let nuevo: string;
-          try {
-            nuevo = actualizarFuentesYaml(texto, fuentes);
-            parsearPerfil(nuevo); // el resultado tiene que seguir siendo un perfil válido
-          } catch (e) {
-            return enviarJson(res, { ok: false, error: e instanceof Error ? e.message : String(e) }, 400);
+          const resultados: ResultadoDestino[] = [];
+          let yamlGuardado: string | undefined; // del primer destino que guardó (el activo va primero)
+          for (const d of destinosPortales) {
+            const { r, yaml } = await guardarEnDestino(d, fuentes);
+            resultados.push(r);
+            if (yaml !== undefined && yamlGuardado === undefined) yamlGuardado = yaml;
           }
-          await almacen.guardarPerfilYaml(nuevo);
-          enviarJson(res, { ok: true, modo: modo ?? null, portales: estadoPortales(nuevo) });
+          if (yamlGuardado === undefined) return enviarJson(res, { ok: false, error: 'No se pudo guardar en ningún destino', resultados }, 502);
+          enviarJson(res, { ok: true, modo: modo ?? null, portales: estadoPortales(yamlGuardado), resultados });
         })
       );
       return;

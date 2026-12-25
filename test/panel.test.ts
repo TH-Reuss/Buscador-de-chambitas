@@ -299,12 +299,12 @@ describe('panel — portales', () => {
     assert.equal(j.modo, 'Almacenamiento: local (archivos)');
   });
 
-  test('sin perfil guardado → 404 con mensaje claro (GET y POST)', async () => {
+  test('sin perfil guardado → GET 404 con mensaje claro, POST 502', async () => {
     await levantar(almacenPerfil(null).a);
     const g = await fetch(base + '/api/portales');
     assert.equal(g.status, 404);
     assert.match(((await g.json()) as any).error, /perfil/i);
-    assert.equal((await post('/api/portales', '{"fuentes":{"bebee":true}}')).status, 404);
+    assert.equal((await post('/api/portales', '{"fuentes":{"bebee":true}}')).status, 502); // ningún destino guardó
   });
 
   test('POST cambia solo las líneas de fuentes y devuelve la lista nueva', async () => {
@@ -332,8 +332,8 @@ describe('panel — portales', () => {
     const { a, est } = almacenPerfil('nombre: Ana\nfuentes: {}\n');
     await levantar(a);
     const r = await post('/api/portales', '{"fuentes":{"bebee":true}}');
-    assert.equal(r.status, 400);
-    assert.match(((await r.json()) as any).error, /bloque/i);
+    assert.equal(r.status, 502); // ningún destino pudo guardar
+    assert.match(((await r.json()) as any).resultados[0].motivo, /bloque/i);
     assert.equal(est.guardados, 0);
   });
 
@@ -348,5 +348,108 @@ describe('panel — portales', () => {
     assert.equal(est.maxEnCurso, 1);
     assert.match(est.yaml!, /bebee: true/);
     assert.match(est.yaml!, /laborum: true/);
+  });
+});
+
+// ---- Portales en local y en la nube ----
+describe('panel — portales en local y nube', () => {
+  const YAML_LOCAL = `nombre: Ana\nfuentes:\n  getonboard: true\n  linkedin: false\nskills: [ts]\n`;
+  const YAML_NUBE = `nombre: Ana Nube\nfuentes:\n  getonboard: false\n  bebee: false\nubicacion: remoto\n`;
+  const BODY = '{"fuentes":{"linkedin":true}}';
+
+  async function levantarDestinos(principal: Almacen, destinos: any[]) {
+    servidor = (crearServidorPanel as any)(principal, undefined, 'Almacenamiento: local (archivos)', destinos);
+    await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
+    base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
+  }
+  const fallando = (msg: string): Almacen => ({
+    async leerPerfilYaml() { throw new Error(msg); },
+    async guardarPerfilYaml() { throw new Error(msg); },
+    async cargarOfertas() { return []; },
+    async guardarOfertas() {},
+  });
+
+  test('guarda en local y nube, cada uno conserva su contenido', async () => {
+    const l = almacenPerfil(YAML_LOCAL);
+    const n = almacenPerfil(YAML_NUBE);
+    await levantarDestinos(l.a, [{ nombre: 'local', almacen: l.a }, { nombre: 'nube', almacen: n.a }]);
+    const r = await post('/api/portales', BODY);
+    assert.equal(r.status, 200);
+    const j: any = await r.json();
+    assert.equal(j.ok, true);
+    assert.deepEqual(j.resultados, [{ nombre: 'local', ok: true }, { nombre: 'nube', ok: true }]);
+    assert.equal(j.portales.find((p: any) => p.clave === 'linkedin').activo, true);
+    assert.equal(l.est.yaml, `nombre: Ana\nfuentes:\n  getonboard: true\n  linkedin: true\nskills: [ts]\n`);
+    assert.equal(n.est.yaml, `nombre: Ana Nube\nfuentes:\n  getonboard: false\n  bebee: false\n  linkedin: true\nubicacion: remoto\n`);
+  });
+
+  test('nube no disponible → local guardado y aviso', async () => {
+    const l = almacenPerfil(YAML_LOCAL);
+    await levantarDestinos(l.a, [{ nombre: 'local', almacen: l.a }, { nombre: 'nube', motivo: 'faltan credenciales de Supabase' }]);
+    const r = await post('/api/portales', BODY);
+    assert.equal(r.status, 200);
+    const j: any = await r.json();
+    assert.equal(j.ok, true);
+    assert.deepEqual(j.resultados, [{ nombre: 'local', ok: true }, { nombre: 'nube', ok: false, motivo: 'faltan credenciales de Supabase' }]);
+    assert.match(l.est.yaml!, /linkedin: true/);
+  });
+
+  test('GET lista los destinos con su disponibilidad', async () => {
+    const l = almacenPerfil(YAML_LOCAL);
+    await levantarDestinos(l.a, [{ nombre: 'local', almacen: l.a }, { nombre: 'nube', motivo: 'faltan credenciales de Supabase' }]);
+    const j: any = await (await fetch(base + '/api/portales')).json();
+    assert.deepEqual(j.destinos, [
+      { nombre: 'local', disponible: true },
+      { nombre: 'nube', disponible: false, motivo: 'faltan credenciales de Supabase' },
+    ]);
+    assert.equal(j.portales.length, 8);
+  });
+
+  test('perfil inexistente en un destino → ese falla, el otro se guarda', async () => {
+    const l = almacenPerfil(YAML_LOCAL);
+    const n = almacenPerfil(null);
+    await levantarDestinos(l.a, [{ nombre: 'local', almacen: l.a }, { nombre: 'nube', almacen: n.a }]);
+    const r = await post('/api/portales', BODY);
+    assert.equal(r.status, 200);
+    const j: any = await r.json();
+    assert.deepEqual(j.resultados, [{ nombre: 'local', ok: true }, { nombre: 'nube', ok: false, motivo: 'no existe el perfil en nube' }]);
+    assert.equal(n.est.guardados, 0);
+  });
+
+  test('un almacén que lanza no frena al otro (200, sin filtrar el error crudo)', async () => {
+    const n = almacenPerfil(YAML_NUBE);
+    const l = fallando('boom-secreto');
+    await levantarDestinos(l, [{ nombre: 'local', almacen: l }, { nombre: 'nube', almacen: n.a }]);
+    const r = await post('/api/portales', BODY);
+    assert.equal(r.status, 200);
+    const j: any = await r.json();
+    assert.equal(j.resultados[0].nombre, 'local');
+    assert.equal(j.resultados[0].ok, false);
+    assert.match(j.resultados[0].motivo, /no se pudo guardar/i);
+    assert.deepEqual(j.resultados[1], { nombre: 'nube', ok: true });
+    assert.match(n.est.yaml!, /linkedin: true/);
+    assert.equal(j.ok, true);
+    assert.equal(j.portales.find((p: any) => p.clave === 'linkedin').activo, true); // del primero que guardó
+  });
+
+  test('todos fallan → 502 y ok:false', async () => {
+    const a = fallando('x');
+    const b = almacenPerfil(null);
+    await levantarDestinos(a, [{ nombre: 'local', almacen: a }, { nombre: 'nube', almacen: b.a }]);
+    const r = await post('/api/portales', BODY);
+    assert.equal(r.status, 502);
+    const j: any = await r.json();
+    assert.equal(j.ok, false);
+    assert.equal(j.resultados.length, 2);
+  });
+
+  test('cuerpo inválido → 400 sin tocar ningún almacén', async () => {
+    const l = almacenPerfil(YAML_LOCAL);
+    const n = almacenPerfil(YAML_NUBE);
+    await levantarDestinos(l.a, [{ nombre: 'local', almacen: l.a }, { nombre: 'nube', almacen: n.a }]);
+    for (const c of ['{}', '{"fuentes":{"xyz":true}}', '{"fuentes":{"bebee":"si"}}', 'null']) {
+      assert.equal((await post('/api/portales', c)).status, 400, c);
+    }
+    assert.equal(l.est.guardados + n.est.guardados, 0);
   });
 });

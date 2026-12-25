@@ -365,11 +365,12 @@ export function paginaPortalesHtml(): string {
   <a class="volver" href="/">← Volver al panel</a>
   <h1>⚙️ Portales de búsqueda</h1>
   <div class="sub">Elige en qué portales busca <code>npm run scrapear</code>. Los cambios aplican a la <b>próxima</b> búsqueda,
-    no a las ofertas que ya tienes. <span id="modo"></span></div>
+    no a las ofertas que ya tienes. Se guarda en local y en la nube (Supabase). <span id="modo"></span></div>
 </header>
 <main>
   <div id="lista" class="sub">Cargando…</div>
   <div class="barra"><button id="guardar" disabled onclick="guardar()">Guardar</button><span id="msg"></span></div>
+  <div id="destinos" class="sub"></div>
 </main>
 <script>
 let original = {};   // clave -> activo, como está guardado
@@ -386,11 +387,8 @@ function pintar(datos){
     '<div class="nota">' + esc(p.nota) + '</div></span>' +
     '<span class="sw"><input type="checkbox" ' + (p.activo ? 'checked' : '') + ' data-k="' + p.clave + '" onchange="cambio(this.dataset.k, this.checked)"><span></span></span></label>'
   ).join('') + '</div>';
-  const modo = document.getElementById('modo');
-  if (datos.modo) {
-    const nube = /nube/i.test(datos.modo);
-    modo.textContent = datos.modo + (nube ? ' — también afecta la búsqueda programada en la nube.' : '.');
-  }
+  if (datos.destinos) document.getElementById('destinos').innerHTML = datos.destinos.map(d =>
+    d.disponible ? '✅ ' + esc(d.nombre) + ' disponible' : '⚠️ ' + esc(d.nombre) + ': ' + esc(d.motivo || 'no disponible')).join('<br>');
   refrescar();
 }
 
@@ -410,6 +408,10 @@ async function cargar(){
   try { pintar(await leer(await fetch('/api/portales'))); }
   catch (e) { document.getElementById('lista').textContent = '❌ ' + e.message; }
 }
+function mostrarResultados(rs){
+  document.getElementById('destinos').innerHTML = (rs || []).map(r =>
+    r.ok ? '✅ ' + esc(r.nombre) + ' guardado' : '⚠️ ' + esc(r.nombre) + ': ' + esc(r.motivo || 'no se guardó')).join('<br>');
+}
 async function guardar(){
   const fuentes = {};
   for (const k of cambiados()) fuentes[k] = actual[k];
@@ -418,7 +420,8 @@ async function guardar(){
   try {
     const j = await leer(await fetch('/api/portales', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ fuentes }) }));
     pintar(j);
-    mensaje('✅ Guardado. Aplica en la próxima búsqueda.', 'ok');
+    mostrarResultados(j.resultados);
+    mensaje('Aplica en la próxima búsqueda.', 'ok');
   } catch (e) { mensaje('❌ ' + e.message, 'error'); refrescar(); }
 }
 cargar();

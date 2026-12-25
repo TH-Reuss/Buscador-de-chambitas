@@ -156,8 +156,11 @@ perfil **no toca** las listas de los otros.
 En el panel, el botón **⚙️ Portales** (arriba, junto al título) abre `/portales`: una lista
 de los 8 portales con un interruptor cada uno. Al darle **Guardar** se editan solo las líneas
 de `fuentes:` de tu perfil (el resto del archivo y tus comentarios quedan igual). Los cambios
-aplican a la **próxima** `npm run scrapear`; con `CHAMBITAS_ALMACENAMIENTO=nube` también
-afectan la búsqueda programada en la nube. Si tu `fuentes:` está escrito con llaves en una
+aplican a la **próxima** `npm run scrapear`. El cambio se guarda **en local y en la nube
+(Supabase) a la vez**, sin importar el modo activo, así la búsqueda programada en la nube y
+la de tu máquina quedan iguales. Cada lado conserva el resto de su perfil. Si faltan
+`SUPABASE_URL` / `CHAMBITAS_SYNC_KEY`, o el perfil no existe en uno de los lados, ese lado se
+omite y la página lo avisa (⚠️) bajo el botón; mientras se guarde en al menos uno, el cambio vale. Si tu `fuentes:` está escrito con llaves en una
 sola línea (`fuentes: { ... }`), pásalo a formato de bloque para poder editarlo desde aquí.
 
 ## Modo de almacenamiento: local o nube

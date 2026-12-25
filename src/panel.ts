@@ -1,8 +1,10 @@
 import { spawn } from 'child_process';
-import { obtenerAlmacen, textoModo, leerModo } from './almacen';
+import { obtenerAlmacen, textoModo, leerModo, leerConfigNube } from './almacen';
+import { crearAlmacenLocal } from './almacen/local';
+import { crearAlmacenNube } from './almacen/nube';
 import { cargarEnv } from './env';
 import { perfilArg } from './args';
-import { crearServidorPanel, contarOfertas, lineasInicioPanel, HOST_PANEL } from './panelserver';
+import { crearServidorPanel, DestinoPerfil, contarOfertas, lineasInicioPanel, HOST_PANEL } from './panelserver';
 
 const PUERTO = 4321;
 
@@ -26,7 +28,22 @@ function abrirNavegador(url: string) {
   else spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
 }
 
-const servidor = crearServidorPanel(almacen, PERFIL, textoModo());
+// Los portales se guardan en local Y en la nube, sea cual sea el modo activo (el activo va primero).
+function destinosPortales(): DestinoPerfil[] {
+  const local: DestinoPerfil = { nombre: 'local', almacen: leerModo() === 'local' ? almacen : crearAlmacenLocal(PERFIL) };
+  let nube: DestinoPerfil;
+  if (leerModo() === 'nube') nube = { nombre: 'nube', almacen };
+  else {
+    try {
+      nube = { nombre: 'nube', almacen: crearAlmacenNube(leerConfigNube(), PERFIL) };
+    } catch {
+      nube = { nombre: 'nube', motivo: 'faltan credenciales de Supabase' };
+    }
+  }
+  return leerModo() === 'nube' ? [nube, local] : [local, nube];
+}
+
+const servidor = crearServidorPanel(almacen, PERFIL, textoModo(), destinosPortales());
 
 // Si el puerto ya está ocupado (típico: dejaste otro panel abierto), avisamos
 // claro en vez de fallar en silencio y que el navegador muestre el panel viejo.
