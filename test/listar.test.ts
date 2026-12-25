@@ -1,3 +1,4 @@
+process.env.TZ = 'America/Santiago';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { listarNuevas, leerOpcionesListar } from '../src/listar';
@@ -90,6 +91,41 @@ describe('listarNuevas()', () => {
   });
 });
 
+describe('listarNuevas() --publicadas', () => {
+  // AHORA = 2026-12-24 09:00 en Santiago.
+  test('--publicadas 1 = publicadas hoy (día local), sin importar cuándo se encontraron', () => {
+    const l = listarNuevas(
+      [
+        oferta('hoy', { publicada_en: '2026-12-24', encontrada_en: hace(100) }),
+        oferta('ayer', { publicada_en: '2026-12-23' }),
+        oferta('sinfecha'),
+      ],
+      { horas: 24, todas: false, publicadas: 1, ahora: AHORA }
+    );
+    assert.deepEqual(ids(l), ['hoy']);
+    assert.equal(l[0], '# 1 ofertas publicadas hoy (de 3 en estado "nueva"; 1 sin fecha de publicación no se incluyen)');
+  });
+
+  test('--publicadas 3 = hoy y los 2 días anteriores; fecha aproximada cuenta y se marca con ~', () => {
+    const l = listarNuevas(
+      [
+        oferta('a', { publicada_en: '2026-12-22', fecha_aproximada: true }),
+        oferta('b', { publicada_en: '2026-12-21' }),
+        oferta('c', { publicada_en: '2026-12-24', estado: 'postulada' }),
+      ],
+      { horas: 24, todas: false, publicadas: 3, ahora: AHORA }
+    );
+    assert.deepEqual(ids(l), ['a']);
+    assert.match(l[2], /\t2026-12-22~\t/);
+    assert.equal(l[0], '# 1 ofertas publicadas en los últimos 3 días (de 2 en estado "nueva")');
+  });
+
+  test('sin coincidencias no cae a la última tanda: lista vacía', () => {
+    const l = listarNuevas([oferta('x', { publicada_en: '2026-12-01' })], { horas: 24, todas: false, publicadas: 1, ahora: AHORA });
+    assert.deepEqual(filas(l), []);
+  });
+});
+
 describe('leerOpcionesListar()', () => {
   test('por defecto 24 h y no todas', () => {
     assert.deepEqual(leerOpcionesListar([]), { horas: 24, todas: false });
@@ -99,6 +135,14 @@ describe('leerOpcionesListar()', () => {
     assert.deepEqual(leerOpcionesListar(['--horas=6', '--todas']), { horas: 6, todas: true });
     assert.deepEqual(leerOpcionesListar(['--perfil', 'qa', '--todas']), { horas: 24, todas: true });
   });
+  test('--publicadas N y --publicadas=N; inválido → error', () => {
+    assert.equal(leerOpcionesListar(['--publicadas', '1']).publicadas, 1);
+    assert.equal(leerOpcionesListar(['--publicadas=7']).publicadas, 7);
+    assert.equal(leerOpcionesListar([]).publicadas, undefined);
+    assert.match(leerOpcionesListar(['--publicadas', '0']).error ?? '', /--publicadas/);
+    assert.match(leerOpcionesListar(['--publicadas', '1.5']).error ?? '', /--publicadas/);
+  });
+
   test('--horas inválido → error explícito', () => {
     for (const v of ['abc', '0', '-2']) {
       assert.match(leerOpcionesListar(['--horas', v]).error ?? '', /--horas/);
