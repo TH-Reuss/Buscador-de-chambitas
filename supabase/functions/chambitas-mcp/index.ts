@@ -1,11 +1,12 @@
 // Edge Function "chambitas-mcp": conector MCP de SOLO LECTURA para la app de Claude (uso personal).
 // Expone la herramienta `buscar_ofertas` sobre las ofertas guardadas en la tabla `ofertas`.
-// Autenticación propia: header `x-api-key` = secret CHAMBITAS_MCP_KEY (no requiere JWT; desplegar con
+// Autenticación propia: `Authorization: Bearer <clave>` o `x-api-key` = secret CHAMBITAS_MCP_KEY (no requiere JWT; desplegar con
 // --no-verify-jwt). Es una clave distinta de CHAMBITAS_SYNC_KEY y nunca se acepta en la URL.
 import { createMcpHandler, McpServer } from 'npm:@modelcontextprotocol/server@^2.0.0';
 import { z } from 'npm:zod@^4.3.6';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { filtrarOfertas } from '../_shared/filtros.ts';
+import { claveRecibida, claveValida } from '../_shared/auth.ts';
 
 const URL_PROYECTO = Deno.env.get('SUPABASE_URL')!;
 const CLAVE_SERVICIO = (() => {
@@ -22,16 +23,6 @@ const admin = createClient(URL_PROYECTO, CLAVE_SERVICIO, { auth: { persistSessio
 
 function json(cuerpo: unknown, status = 200): Response {
   return new Response(JSON.stringify(cuerpo), { status, headers: { 'Content-Type': 'application/json' } });
-}
-
-// Comparación en tiempo constante (no filtra cuántos caracteres coinciden). Sin secret → siempre false.
-function claveOk(recibida: string | null): boolean {
-  if (!CLAVE_MCP || !recibida) return false;
-  const a = new TextEncoder().encode(recibida);
-  const b = new TextEncoder().encode(CLAVE_MCP);
-  let dif = a.length ^ b.length;
-  for (let i = 0; i < b.length; i++) dif |= (a[i] ?? 0) ^ b[i];
-  return dif === 0;
 }
 
 // PostgREST corta en 1000 filas por consulta: se pide por páginas.
@@ -101,6 +92,6 @@ const handler = createMcpHandler(() => {
 });
 
 Deno.serve((req) => {
-  if (!claveOk(req.headers.get('x-api-key'))) return json({ error: 'no autorizado' }, 401);
+  if (!claveValida(claveRecibida(req.headers), CLAVE_MCP)) return json({ error: 'no autorizado' }, 401);
   return handler.fetch(req);
 });

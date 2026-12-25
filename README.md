@@ -246,7 +246,7 @@ los portales a la vez. Requiere el modo nube (Supabase).
    ```
    URL: `https://<proyecto>.supabase.co/functions/v1/chambitas-mcp`
 3. En claude.ai: **Settings → Connectors → Add custom connector**, pega la URL, elige autenticación
-   por **API key** y envíala como header personalizado `x-api-key`. La clave nunca va en la URL.
+   por **API key** (se envía como `Authorization: Bearer`; también se acepta el header `x-api-key`). La clave nunca va en la URL.
 
 Funciona en web, escritorio y móvil.
 
