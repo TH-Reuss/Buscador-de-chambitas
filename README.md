@@ -231,9 +231,20 @@ Todos aceptan `--perfil <nombre>`. `listar` solo lee: si no hay ofertas muestra 
 ## Conector para la app de Claude
 
 Una Edge Function (`supabase/functions/chambitas-mcp`) expone tus ofertas guardadas como un
-conector MCP de **solo lectura**, con una herramienta `buscar_ofertas` (mismos filtros que
-`npm run listar`). Así puedes preguntarle a Claude "¿qué ofertas nuevas hay hoy?" y consulta todos
-los portales a la vez. Requiere el modo nube (Supabase).
+conector MCP. Así puedes preguntarle a Claude "¿qué ofertas nuevas hay hoy?" y consulta todos
+los portales a la vez, o pedirle que ajuste tu perfil. Requiere el modo nube (Supabase).
+
+Herramientas:
+- `buscar_ofertas`: busca tus ofertas guardadas (mismos filtros que `npm run listar`); cada oferta trae su `id`.
+- `ver_perfil`: muestra el YAML de tu perfil y cuándo se modificó.
+- `guardar_perfil`: reemplaza el perfil por el YAML completo que le pase Claude. Valida el YAML y
+  guarda antes el perfil anterior en la tabla `perfiles_historial`. Claude debe mostrarte los cambios y
+  esperar tu confirmación.
+- `cambiar_estado`: cambia el estado (nueva, guardada, postulada, descartada) de 1 a 50 ofertas por `id`.
+
+> **Ojo:** la clave `CHAMBITAS_MCP_KEY` ahora **permite escribir** (perfil y estado de las ofertas), no solo leer.
+> Trátala como una contraseña. Antes de desplegar, aplica la migración `supabase/migrations/20261225010000_perfiles_historial.sql`
+> (crea `perfiles_historial`, accesible solo para `service_role`).
 
 1. Crea el secret `CHAMBITAS_MCP_KEY`, distinto de `CHAMBITAS_SYNC_KEY` (esta solo lee):
    ```bash
