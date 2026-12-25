@@ -215,6 +215,7 @@ npm run migrar -- --a nube --perfil qa     # solo el perfil "qa"
 npm run listar                       # ofertas "nueva" de las últimas 24 h (TSV)
 npm run listar -- --horas 48         # otra ventana
 npm run listar -- --todas            # todas las nuevas
+npm run listar -- --publicadas 1     # publicadas hoy (por fecha de publicación; las sin fecha no entran)
 npm run perfil -- ver                # imprime el perfil (YAML)
 npm run perfil -- guardar mi.yaml    # valida el YAML y lo guarda; si es inválido, no escribe nada
                                      # (copia del anterior: .bak al lado en local; en la carpeta temporal en nube, con su ruta impresa)
