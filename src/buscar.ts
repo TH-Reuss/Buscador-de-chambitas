@@ -2,6 +2,8 @@ import { cargarPerfil } from './perfil';
 import { perfilArg, leerDias, resolverDias } from './args';
 import { puntuar, aOfertaGuardable } from './match';
 import { agregarNuevas, idsConFecha } from './store';
+import { obtenerAlmacen, textoModo } from './almacen';
+import { cargarEnv } from './env';
 import { OfertaCruda, Oferta } from './tipos';
 import { scrapeGetOnBoard } from './fuentes/getonboard';
 import { scrapeComputrabajo } from './fuentes/computrabajo';
@@ -13,6 +15,7 @@ import { scrapeBeBee } from './fuentes/bebee';
 import { scrapeLinkedIn } from './fuentes/linkedin';
 
 async function main() {
+  cargarEnv();
   // --dias inválido: error explícito antes de scrapear (el usuario pidió un límite).
   const { dias: diasCli, error: errorDias } = leerDias();
   if (errorDias) {
@@ -20,7 +23,12 @@ async function main() {
     process.exit(1);
   }
   const nombrePerfil = perfilArg();
-  const perfil = cargarPerfil(nombrePerfil);
+  const perfil = await cargarPerfil(nombrePerfil);
+  const almacen = obtenerAlmacen(nombrePerfil);
+  console.log(`\n${textoModo()}`);
+  // Se carga la lista UNA vez antes de scrapear: si está dañada (o la nube no responde) falla
+  // ahora, no después de varios minutos de búsqueda.
+  const guardadasAntes = await almacen.cargarOfertas();
   // --dias en la línea de comandos manda sobre dias_maximos del perfil.
   const dias = resolverDias(diasCli, perfil.dias_maximos);
   if (dias) perfil.dias_maximos = dias;
@@ -52,7 +60,7 @@ async function main() {
   if (perfil.fuentes.trabajoorg) {
     console.log('→ Trabajo.org...');
     // Se pide la fecha (detalle) de las ofertas nuevas y de las guardadas que aún no la tienen.
-    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, idsConFecha(nombrePerfil))));
+    crudas.push(...(await scrapeTrabajoOrg(perfil.busquedas, dias, idsConFecha(guardadasAntes))));
   }
   if (perfil.fuentes.laborum) {
     console.log('→ Laborum...');
@@ -82,7 +90,13 @@ async function main() {
   // Ordenar por puntaje (mejores primero) antes de guardar.
   aceptadas.sort((a, b) => b.puntaje - a.puntaje);
 
-  const { agregadas, total, duplicadas, fechasCompletadas } = agregarNuevas(aceptadas, nombrePerfil);
+  // La lista se vuelve a leer para fusionar: el panel pudo cambiar estados mientras se
+  // buscaba, y guardar encima de una copia vieja los pisaría.
+  const { agregadas, total, duplicadas, fechasCompletadas, cambiadas } = agregarNuevas(
+    await almacen.cargarOfertas(),
+    aceptadas
+  );
+  await almacen.guardarOfertas(cambiadas);
 
   console.log(`\n✅ Listo:`);
   console.log(`   ${aceptadas.length} calzaron con tu perfil (${descartadas} descartadas por filtro)`);

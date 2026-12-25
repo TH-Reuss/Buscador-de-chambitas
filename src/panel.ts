@@ -1,16 +1,22 @@
-import http from 'http';
 import { spawn } from 'child_process';
-import { cargar, cambiarEstado, marcarVisitada } from './store';
+import { obtenerAlmacen, textoModo, leerModo } from './almacen';
+import { cargarEnv } from './env';
 import { perfilArg } from './args';
-import { Estado } from './tipos';
-import { paginaHtml } from './html';
-import { generarCsv } from './exportar';
+import { crearServidorPanel, contarOfertas, lineasInicioPanel, HOST_PANEL } from './panelserver';
 
 const PUERTO = 4321;
 
 // Qué perfil sirve este panel (undefined = el default, data/ofertas.json).
 // Se elige con: npm run panel -- --perfil <nombre>
+cargarEnv();
 const PERFIL = perfilArg();
+let almacen: ReturnType<typeof obtenerAlmacen>;
+try {
+  almacen = obtenerAlmacen(PERFIL);
+} catch (e) {
+  console.error(`\n❌ ${e instanceof Error ? e.message : e}\n`);
+  process.exit(1);
+}
 
 function abrirNavegador(url: string) {
   // En Windows: cmd /c start. En Mac: open. En Linux: xdg-open.
@@ -20,75 +26,7 @@ function abrirNavegador(url: string) {
   else spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
 }
 
-function enviarJson(res: http.ServerResponse, data: unknown, codigo = 200) {
-  res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify(data));
-}
-
-const servidor = http.createServer((req, res) => {
-  const url = new URL(req.url ?? '/', `http://localhost:${PUERTO}`);
-
-  // Página principal
-  if (req.method === 'GET' && url.pathname === '/') {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(paginaHtml());
-    return;
-  }
-
-  // Lista de ofertas en JSON
-  if (req.method === 'GET' && url.pathname === '/api/ofertas') {
-    const ofertas = cargar(PERFIL).sort((a, b) => b.puntaje - a.puntaje);
-    enviarJson(res, ofertas);
-    return;
-  }
-
-  // Descargar Excel (CSV) con las ofertas.
-  if (req.method === 'GET' && url.pathname === '/api/exportar') {
-    const csv = generarCsv(cargar(PERFIL));
-    const nombre = PERFIL ? `ofertas.${PERFIL}.csv` : 'ofertas.csv';
-    res.writeHead(200, {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${nombre}"`,
-    });
-    res.end(csv);
-    return;
-  }
-
-  // Marcar que abrió la oferta (para preguntarle "¿postulaste?" al volver).
-  if (req.method === 'POST' && url.pathname === '/api/visitar') {
-    let cuerpo = '';
-    req.on('data', (c) => (cuerpo += c));
-    req.on('end', () => {
-      try {
-        const { id, visitada } = JSON.parse(cuerpo) as { id: string; visitada: boolean };
-        const ok = marcarVisitada(id, visitada, PERFIL);
-        enviarJson(res, { ok }, ok ? 200 : 404);
-      } catch {
-        enviarJson(res, { ok: false, error: 'JSON inválido' }, 400);
-      }
-    });
-    return;
-  }
-
-  // Cambiar estado de una oferta (postular / guardar / descartar / volver a nueva)
-  if (req.method === 'POST' && url.pathname === '/api/accion') {
-    let cuerpo = '';
-    req.on('data', (c) => (cuerpo += c));
-    req.on('end', () => {
-      try {
-        const { id, estado } = JSON.parse(cuerpo) as { id: string; estado: Estado };
-        const ok = cambiarEstado(id, estado, PERFIL);
-        enviarJson(res, { ok }, ok ? 200 : 404);
-      } catch {
-        enviarJson(res, { ok: false, error: 'JSON inválido' }, 400);
-      }
-    });
-    return;
-  }
-
-  res.writeHead(404);
-  res.end('No encontrado');
-});
+const servidor = crearServidorPanel(almacen, PERFIL);
 
 // Si el puerto ya está ocupado (típico: dejaste otro panel abierto), avisamos
 // claro en vez de fallar en silencio y que el navegador muestre el panel viejo.
@@ -105,12 +43,9 @@ servidor.on('error', (e: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-servidor.listen(PUERTO, () => {
+servidor.listen(PUERTO, HOST_PANEL, async () => {
   const url = `http://localhost:${PUERTO}`;
-  const total = cargar(PERFIL).length;
-  console.log(`\n🖥️  Panel abierto en ${url}`);
-  if (PERFIL) console.log(`   Perfil: ${PERFIL} (data/ofertas.${PERFIL}.json)`);
-  console.log(`   ${total} ofertas en tu lista.`);
-  console.log(`   (Deja esta ventana abierta mientras usas el panel. Ctrl+C para cerrar.)\n`);
+  const total = await contarOfertas(almacen, console.error);
+  for (const l of lineasInicioPanel({ url, modo: textoModo(), local: leerModo() === 'local', perfil: PERFIL, total })) console.log(l);
   abrirNavegador(url);
 });

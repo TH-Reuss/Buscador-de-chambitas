@@ -1,22 +1,9 @@
-import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
 import { Oferta, Estado } from './tipos';
 
-// Guardamos todo en un simple archivo JSON. Nada de bases de datos ni Docker.
-const DIR_DATA = path.join(process.cwd(), 'data');
-
-// Cada perfil tiene su propio archivo de datos (así no se mezclan las listas).
-//   rutaDatos()      → data/ofertas.json        (perfil por defecto)
-//   rutaDatos('qa')  → data/ofertas.qa.json
-function rutaDatos(perfil?: string): string {
-  const archivo = perfil ? `ofertas.${perfil}.json` : 'ofertas.json';
-  return path.join(DIR_DATA, archivo);
-}
-
-function asegurarDir(): void {
-  if (!fs.existsSync(DIR_DATA)) fs.mkdirSync(DIR_DATA, { recursive: true });
-}
+// Lógica sobre listas de ofertas, sin I/O (nada de archivos ni red). Ojo: no es pura en el
+// sentido estricto: modifica en el lugar las ofertas que recibe. Quién las guarda es el
+// almacén (src/almacen/), que recibe solo las ofertas que cambiaron.
 
 // ID estable a partir de la fuente + URL, para detectar duplicados entre corridas.
 export function generarId(fuente: string, url: string): string {
@@ -39,27 +26,11 @@ export function claveContenido(titulo: string, empresa: string): string {
   return `${norm(titulo)}|${norm(empresa)}`;
 }
 
-export function cargar(perfil?: string): Oferta[] {
-  asegurarDir();
-  const ruta = rutaDatos(perfil);
-  if (!fs.existsSync(ruta)) return [];
-  try {
-    return JSON.parse(fs.readFileSync(ruta, 'utf8')) as Oferta[];
-  } catch {
-    return [];
-  }
-}
-
-export function guardar(ofertas: Oferta[], perfil?: string): void {
-  asegurarDir();
-  fs.writeFileSync(rutaDatos(perfil), JSON.stringify(ofertas, null, 2), 'utf8');
-}
-
 // Ids de las ofertas guardadas que ya tienen fecha de publicación EXACTA. Trabajo.org lo usa
 // para no pedir el detalle de lo que ya está resuelto (y sí el de lo guardado sin fecha o con
 // fecha solo aproximada, p. ej. la inferida por el filtro de "último día": así se completa la real).
-export function idsConFecha(perfil?: string): Set<string> {
-  return new Set(cargar(perfil).filter((o) => o.publicada_en && !o.fecha_aproximada).map((o) => o.id));
+export function idsConFecha(ofertas: Oferta[]): Set<string> {
+  return new Set(ofertas.filter((o) => o.publicada_en && !o.fecha_aproximada).map((o) => o.id));
 }
 
 // Completa la fecha de una oferta ya guardada con la que trae otra copia (misma oferta
@@ -82,18 +53,19 @@ function completarFecha(guardada: Oferta, nueva: Oferta): boolean {
 // En ambos casos, si la guardada no tenía fecha de publicación (o la tenía aproximada) y
 // la copia nueva sí, se le completa la fecha ("backfill"). Ojo: el filtro de `dias` de
 // match.ts corre antes, así que una copia más vieja que el límite no llega hasta acá.
-// Devuelve cuántas se agregaron, cuántas se saltaron por ser duplicado entre páginas y
-// a cuántas ya guardadas se les completó la fecha.
+// Devuelve cuántas se agregaron, cuántas se saltaron por ser duplicado entre páginas, a
+// cuántas ya guardadas se les completó la fecha y `cambiadas`: solo las ofertas a persistir
+// (las guardadas con fecha completada, modificadas in situ en `actuales`, y las nuevas).
 export function agregarNuevas(
-  nuevas: Oferta[],
-  perfil?: string
+  actuales: Oferta[],
+  nuevas: Oferta[]
 ): {
   agregadas: number;
   total: number;
   duplicadas: number;
   fechasCompletadas: number;
+  cambiadas: Oferta[];
 } {
-  const actuales = cargar(perfil);
   const porId = new Map(actuales.map((o) => [o.id, o]));
   const porClave = new Map<string, Oferta>();
   for (const o of actuales) {
@@ -127,30 +99,32 @@ export function agregarNuevas(
     aAgregar.push(o);
   }
 
-  const combinadas = [...actuales, ...aAgregar];
-  guardar(combinadas, perfil);
-  return { agregadas: aAgregar.length, total: combinadas.length, duplicadas, fechasCompletadas: completadas.size };
+  const conFechaNueva = actuales.filter((o) => completadas.has(o.id));
+  return {
+    agregadas: aAgregar.length,
+    total: actuales.length + aAgregar.length,
+    duplicadas,
+    fechasCompletadas: completadas.size,
+    cambiadas: [...conFechaNueva, ...aAgregar],
+  };
 }
 
-export function cambiarEstado(id: string, estado: Estado, perfil?: string): boolean {
-  const ofertas = cargar(perfil);
+// Devuelve la oferta modificada (para persistirla), o undefined si el id no existe.
+export function cambiarEstado(ofertas: Oferta[], id: string, estado: Estado): Oferta | undefined {
   const oferta = ofertas.find((o) => o.id === id);
-  if (!oferta) return false;
+  if (!oferta) return undefined;
   oferta.estado = estado;
   // Al decidir (postular/descartar/volver), ya no está "pendiente de confirmar".
   oferta.visitada = false;
   oferta.actualizada_en = new Date().toISOString();
-  guardar(ofertas, perfil);
-  return true;
+  return oferta;
 }
 
 // Marca (o desmarca) que el usuario abrió la oferta, para luego preguntarle
-// "¿postulaste?" al volver al panel.
-export function marcarVisitada(id: string, visitada: boolean, perfil?: string): boolean {
-  const ofertas = cargar(perfil);
+// "¿postulaste?" al volver al panel. Devuelve la oferta modificada o undefined.
+export function marcarVisitada(ofertas: Oferta[], id: string, visitada: boolean): Oferta | undefined {
   const oferta = ofertas.find((o) => o.id === id);
-  if (!oferta) return false;
+  if (!oferta) return undefined;
   oferta.visitada = visitada;
-  guardar(ofertas, perfil);
-  return true;
+  return oferta;
 }

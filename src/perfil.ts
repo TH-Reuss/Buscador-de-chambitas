@@ -1,15 +1,6 @@
-import fs from 'fs';
-import path from 'path';
 import yaml from 'js-yaml';
 import { Perfil } from './tipos';
-
-// Nombre del archivo de perfil según el perfil elegido (undefined = el default).
-//   cargarPerfil()        → profile.yaml
-//   cargarPerfil('qa')    → profile.qa.yaml
-function rutaPerfil(perfil?: string): string {
-  const archivo = perfil ? `profile.${perfil}.yaml` : 'profile.yaml';
-  return path.join(process.cwd(), archivo);
-}
+import { obtenerAlmacen } from './almacen';
 
 // dias_maximos debe ser un entero positivo; si no, se ignora (sin filtro por fecha).
 export function normalizarDiasMaximos(valor: unknown): number | undefined {
@@ -23,17 +14,9 @@ export function normalizarDiasMaximos(valor: unknown): number | undefined {
   return n;
 }
 
-// Carga y valida (suavemente) el profile del usuario.
-export function cargarPerfil(perfil?: string): Perfil {
-  const ruta = rutaPerfil(perfil);
-  if (!fs.existsSync(ruta)) {
-    const archivo = perfil ? `profile.${perfil}.yaml` : 'profile.yaml';
-    throw new Error(
-      `No encontré ${archivo}. Copia profile.example.yaml a ${archivo} y edítalo.`
-    );
-  }
-
-  const bruto = yaml.load(fs.readFileSync(ruta, 'utf8')) as Partial<Perfil>;
+// Valida (suavemente) el texto YAML de un perfil y completa los valores por defecto.
+export function parsearPerfil(texto: string): Perfil {
+  const bruto = (yaml.load(texto) ?? {}) as Partial<Perfil>;
 
   return {
     nombre: bruto.nombre ?? 'Sin nombre',
@@ -48,4 +31,18 @@ export function cargarPerfil(perfil?: string): Perfil {
     fuentes: bruto.fuentes ?? { getonboard: true },
     dias_maximos: normalizarDiasMaximos(bruto.dias_maximos),
   };
+}
+
+// Lee el perfil desde el almacén y lo valida.
+//   cargarPerfil()        → profile.yaml
+//   cargarPerfil('qa')    → profile.qa.yaml
+export async function cargarPerfil(perfil?: string): Promise<Perfil> {
+  const texto = await obtenerAlmacen(perfil).leerPerfilYaml();
+  if (texto === null) {
+    const archivo = perfil ? `profile.${perfil}.yaml` : 'profile.yaml';
+    throw new Error(
+      `No encontré ${archivo}. Copia profile.example.yaml a ${archivo} y edítalo.`
+    );
+  }
+  return parsearPerfil(texto);
 }
