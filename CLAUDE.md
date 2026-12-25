@@ -38,7 +38,7 @@ va contra la decisión explícita del dueño.
 
 ## Cómo se usa
 
-- `npm run buscar` → scrapea las fuentes, filtra por perfil, guarda las ofertas
+- `npm run scrapear` → scrapea las fuentes, filtra por perfil, guarda las ofertas
   nuevas en `data/ofertas.json`.
 - `npm run panel` → levanta un servidor HTTP local (puerto 4321) y abre una página
   web con las ofertas y botones Postular / Guardar / Descartar. El panel tiene
@@ -54,8 +54,8 @@ Config en `profile.yaml` (copiar desde `profile.example.yaml` la primera vez).
 Se puede tener más de un perfil, cada uno con su **propia lista de ofertas** (no se
 mezclan). Se elige con `--perfil <nombre>`:
 
-- `npm run buscar` → `profile.yaml` + `data/ofertas.json` (el default).
-- `npm run buscar -- --perfil qa` → `profile.qa.yaml` + `data/ofertas.qa.json`.
+- `npm run scrapear` → `profile.yaml` + `data/ofertas.json` (el default).
+- `npm run scrapear -- --perfil qa` → `profile.qa.yaml` + `data/ofertas.qa.json`.
 - `npm run panel -- --perfil qa` → sirve solo esa lista.
 
 El parseo del argumento vive en `src/args.ts` (`perfilArg()`), y tanto `perfil.ts`
@@ -65,7 +65,7 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
 
 ## Estructura del código (`src/`)
 
-- `buscar.ts` — orquestador de `npm run buscar`. Corre las fuentes activas, filtra, guarda.
+- `buscar.ts` — orquestador de `npm run scrapear`. Corre las fuentes activas, filtra, guarda.
 - `panel.ts` — servidor HTTP local del panel; endpoints `/`, `/api/ofertas`, `/api/accion`.
 - `html.ts` — genera el HTML del panel (todo inline, sin dependencias externas).
   Las pestañas se definen en `VISTAS`, cada una con un predicado `ok(oferta)` (no
@@ -236,7 +236,7 @@ Stack: Node + TypeScript + ts-node + Playwright + js-yaml. ~26 paquetes npm.
 
 ## Ideas pendientes (si se retoma)
 
-- Agendar `npm run buscar` con el Programador de tareas de Windows.
+- Agendar `npm run scrapear` con el Programador de tareas de Windows.
 - Respaldo automático de `data/ofertas.json`.
 - Arreglar el `empresa` duplicado de Computrabajo.
 - Laborum: fecha real de publicación vía su API interna `POST /api/avisos/searchV2` (hoy se usa la fecha aproximada de "Actualizado hace N días").

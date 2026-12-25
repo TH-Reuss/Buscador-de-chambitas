@@ -5,7 +5,7 @@ marcar cuáles ya postulaste. **Sin APIs de pago, sin base de datos, sin Docker.
 
 ## Cómo funciona
 
-1. `npm run buscar` → entra a las páginas, trae ofertas, las filtra por tus
+1. `npm run scrapear` → entra a las páginas, trae ofertas, las filtra por tus
    palabras clave y guarda las **nuevas** en `data/ofertas.json`.
 2. `npm run panel` → abre una página web local donde ves las ofertas y las
    marcas: **Postular** (abre el link y la marca como postulada), **Guardar** o
@@ -30,7 +30,7 @@ es un script (`npm.ps1`). Dos salidas:
 
 ```powershell
 # A) Sin cambiar nada: usa la versión .cmd
-npm.cmd run buscar
+npm.cmd run scrapear
 
 # B) Arreglo definitivo (solo tu usuario, no necesita admin). Confirma con S:
 Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
@@ -74,7 +74,7 @@ Para no revisar ofertas viejas, define `dias_maximos: 14` en `profile.yaml` o us
 `--dias` en una corrida (la opción de la línea de comandos manda sobre el perfil):
 
 ```powershell
-npm run buscar -- --dias 7
+npm run scrapear -- --dias 7
 ```
 
 Si `--dias` no es un entero positivo (`abc`, `0`, `-3`, `2.5` o sin valor), `buscar`
@@ -136,11 +136,11 @@ amigo. Se elige con `--perfil <nombre>`:
 
 ```powershell
 # Perfil por defecto (como siempre): profile.yaml → data/ofertas.json
-npm run buscar
+npm run scrapear
 npm run panel
 
 # Otro perfil llamado "qa": profile.qa.yaml → data/ofertas.qa.json
-npm run buscar -- --perfil qa
+npm run scrapear -- --perfil qa
 npm run panel -- --perfil qa
 ```
 
@@ -216,6 +216,11 @@ npm run listar                       # ofertas "nueva" de las últimas 24 h (TSV
 npm run listar -- --horas 48         # otra ventana
 npm run listar -- --todas            # todas las nuevas
 npm run listar -- --publicadas 1     # publicadas hoy (por fecha de publicación; las sin fecha no entran)
+npm run listar -- --estado postulada  # por estado: nueva|guardada|postulada|descartada|todos (repetible o con comas)
+npm run listar -- --texto "laravel"   # todas las palabras en título, empresa, descripción o ubicación (sin tildes ni mayúsculas)
+npm run listar -- --fuente getonboard # por fuente (repetible o con comas)
+npm run listar -- --remoto --min-puntaje 5   # solo remotas, con puntaje >= 5
+# Con cualquier filtro (y sin --horas/--publicadas) se listan todas las fechas; sin filtros, las últimas 24 h.
 npm run perfil -- ver                # imprime el perfil (YAML)
 npm run perfil -- guardar mi.yaml    # valida el YAML y lo guarda; si es inválido, no escribe nada
                                      # (copia del anterior: .bak al lado en local; en la carpeta temporal en nube, con su ruta impresa)
@@ -226,15 +231,15 @@ Todos aceptan `--perfil <nombre>`. `listar` solo lee: si no hay ofertas muestra 
 ## Comandos
 
 ```powershell
-npm run buscar   # busca ofertas nuevas (perfil por defecto)
+npm run scrapear   # busca ofertas nuevas (perfil por defecto)
 npm run panel    # abre el panel para revisarlas
 npm run exportar # exporta las ofertas a data/ofertas.csv (Excel)
 npm run migrar -- --a nube|local   # pasa perfil y ofertas entre local y nube
 npm run listar   # lista las ofertas nuevas (TSV)
 npm run perfil -- ver|guardar <archivo>
 
-npm run buscar -- --perfil <nombre>   # usa profile.<nombre>.yaml
-npm run buscar -- --dias 7            # solo ofertas de los últimos 7 días
+npm run scrapear -- --perfil <nombre>   # usa profile.<nombre>.yaml
+npm run scrapear -- --dias 7            # solo ofertas de los últimos 7 días
 npm run panel  -- --perfil <nombre>   # revisa esa lista aparte
 ```
 
