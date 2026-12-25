@@ -110,3 +110,23 @@ describe('filtrarOfertas()', () => {
     assert.throws(() => filtrarOfertas([], { texto: '   ' }), /texto/);
   });
 });
+
+describe('filtrarOfertas() — zona horaria', () => {
+  // 2026-12-25 02:00 UTC = 2026-12-24 23:00 en Santiago (UTC-3). La Edge Function corre en UTC.
+  const tarde = Date.parse('2026-12-25T02:00:00.000Z');
+  const o = { id: 'x', estado: 'nueva', puntaje: 1, publicada_en: '2026-12-24', titulo: 't', empresa: 'e', fuente: 'f', url: 'u' };
+
+  test('"hoy" es el día de Chile aunque el servidor esté en UTC', () => {
+    const r = filtrarOfertas([o], { publicadas_dias: 1, ahora: tarde, zona: 'America/Santiago' });
+    assert.equal(r.total, 1);
+  });
+
+  test('la zona se respeta: en UTC ya es 25, así que la del 24 no es de hoy', () => {
+    const r = filtrarOfertas([o], { publicadas_dias: 1, ahora: tarde, zona: 'UTC' });
+    assert.equal(r.total, 0);
+  });
+
+  test('por defecto usa America/Santiago', () => {
+    assert.equal(filtrarOfertas([o], { publicadas_dias: 1, ahora: tarde }).total, 1);
+  });
+});

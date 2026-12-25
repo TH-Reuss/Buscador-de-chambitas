@@ -18,6 +18,7 @@ export interface OpcionesFiltro {
   horas?: number; // por encontrada_en
   limite?: number; // por defecto 20, máximo 100
   ahora?: number; // ms; solo para tests
+  zona?: string; // zona horaria para "hoy"; por defecto America/Santiago (el servidor corre en UTC)
 }
 
 export interface OfertaCompacta {
@@ -45,12 +46,18 @@ type Cruda = Record<string, unknown>;
 
 const MS_DIA = 24 * 60 * 60 * 1000;
 
-// Días calendario locales desde la fecha ISO "YYYY-MM-DD" hasta `ahora` (mínimo 0). Igual a src/fecha.ts.
-function diasDesde(iso: string, ahora: Date): number {
-  const [a, m, d] = iso.split('-').map(Number);
-  const antes = new Date(a, m - 1, d).getTime();
-  const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate()).getTime();
-  return Math.max(0, Math.round((hoy - antes) / MS_DIA));
+// Fecha "YYYY-MM-DD" de `ms` en la zona dada (no la del proceso: la Edge Function corre en UTC).
+function fechaEnZona(ms: number, zona: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+}
+
+// Días calendario desde la fecha ISO "YYYY-MM-DD" hasta `hoy` (otra "YYYY-MM-DD"), mínimo 0.
+function diasDesde(iso: string, hoy: string): number {
+  const utc = (f: string) => {
+    const [a, m, d] = f.split('-').map(Number);
+    return Date.UTC(a, m - 1, d);
+  };
+  return Math.max(0, Math.round((utc(hoy) - utc(iso)) / MS_DIA));
 }
 
 const normal = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -86,7 +93,7 @@ function validar(op: OpcionesFiltro): void {
 export function filtrarOfertas(ofertas: Cruda[], opciones: OpcionesFiltro = {}): ResultadoFiltro {
   validar(opciones);
   const ahoraMs = opciones.ahora ?? Date.now();
-  const ahora = new Date(ahoraMs);
+  const hoy = fechaEnZona(ahoraMs, opciones.zona ?? 'America/Santiago');
   const limite = opciones.limite ?? LIMITE_POR_DEFECTO;
 
   const pedidos = opciones.estados ?? ['nueva'];
@@ -99,7 +106,7 @@ export function filtrarOfertas(ofertas: Cruda[], opciones: OpcionesFiltro = {}):
   let nota = '';
   if (opciones.publicadas_dias !== undefined) {
     const n = opciones.publicadas_dias;
-    lista = lista.filter((o) => typeof o.publicada_en === 'string' && o.publicada_en !== '' && diasDesde(o.publicada_en, ahora) < n);
+    lista = lista.filter((o) => typeof o.publicada_en === 'string' && o.publicada_en !== '' && diasDesde(o.publicada_en, hoy) < n);
     filtros.push(n === 1 ? 'publicadas hoy' : `publicadas en los últimos ${n} días`);
     const sinFecha = pool.filter((o) => !o.publicada_en).length;
     if (sinFecha) nota = `; ${sinFecha} sin fecha de publicación no se incluyen`;
