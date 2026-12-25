@@ -91,7 +91,11 @@ describe('filtrarOfertas()', () => {
     const o = r.ofertas[0] as unknown as Record<string, unknown>;
     assert.equal((o.descripcion as string).length, 300);
     assert.equal(o.fecha_aproximada, true);
-    assert.deepEqual(Object.keys(o).sort(), ['descripcion', 'empresa', 'estado', 'fecha_aproximada', 'fuente', 'publicada_en', 'puntaje', 'remoto', 'titulo', 'ubicacion', 'url'].sort());
+    assert.deepEqual(Object.keys(o).sort(), ['descripcion', 'empresa', 'estado', 'fecha_aproximada', 'fuente', 'id', 'publicada_en', 'puntaje', 'remoto', 'titulo', 'ubicacion', 'url'].sort());
+  });
+
+  test('oferta compacta incluye el id', () => {
+    assert.equal(filtrarOfertas([oferta('42')], {}).ofertas[0].id, '42');
   });
 
   test('resumen describe filtros y conteos', () => {

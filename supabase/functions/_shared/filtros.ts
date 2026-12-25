@@ -22,6 +22,7 @@ export interface OpcionesFiltro {
 }
 
 export interface OfertaCompacta {
+  id: string; // para cambiar_estado
   titulo: string;
   empresa: string;
   ubicacion: string;
@@ -144,6 +145,7 @@ export function filtrarOfertas(ofertas: Cruda[], opciones: OpcionesFiltro = {}):
   );
   const devueltas = ordenada.slice(0, limite).map((o): OfertaCompacta => {
     const c: OfertaCompacta = {
+      id: String(o.id ?? ''),
       titulo: limpio(o.titulo, 200),
       empresa: limpio(o.empresa, 120),
       ubicacion: limpio(o.ubicacion, 120),
