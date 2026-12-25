@@ -117,11 +117,36 @@ describe('guardarPerfil() — respaldo en modo nube', () => {
     fs.writeFileSync(archivo, VALIDO);
     const r = await guardarPerfil(memoria('a: 1\n').a, archivo, { modo: 'nube', ahora });
     try {
-      assert.equal(path.dirname(r.respaldo!), os.tmpdir());
+      // Va en una subcarpeta privada (mkdtemp) del tmp, no con un nombre predecible en el tmp compartido.
+      assert.equal(path.dirname(path.dirname(r.respaldo!)), os.tmpdir());
       assert.match(path.basename(r.respaldo!), /^chambitas-perfil-default-/);
     } finally {
-      if (r.respaldo) fs.rmSync(r.respaldo, { force: true });
+      if (r.respaldo) fs.rmSync(path.dirname(r.respaldo), { recursive: true, force: true });
     }
+  });
+
+  test('si guardar en la nube falla, el error dice dónde quedó la copia', async () => {
+    const archivo = path.join(dir, 'nuevo.yaml');
+    fs.writeFileSync(archivo, VALIDO);
+    const m = memoria('nombre: Viejo\n');
+    m.a.guardarPerfilYaml = async () => { throw new Error('timeout'); };
+    await assert.rejects(guardarPerfil(m.a, archivo, { modo: 'nube', dirRespaldo: dir, ahora }), (e: Error) => {
+      assert.match(e.message, /timeout/);
+      const ruta = /copia del perfil anterior: ([^)\s]+)/.exec(e.message)?.[1];
+      assert.ok(ruta, e.message);
+      assert.equal(fs.readFileSync(ruta!, 'utf8'), 'nombre: Viejo\n');
+      return true;
+    });
+  });
+
+  test('no pisa un archivo que ya existe con el mismo nombre (creación exclusiva)', async () => {
+    const archivo = path.join(dir, 'nuevo.yaml');
+    fs.writeFileSync(archivo, VALIDO);
+    const primera = await guardarPerfil(memoria('a: 1\n').a, archivo, { modo: 'nube', dirRespaldo: dir, ahora });
+    const segunda = await guardarPerfil(memoria('b: 2\n').a, archivo, { modo: 'nube', dirRespaldo: dir, ahora });
+    assert.notEqual(primera.respaldo, segunda.respaldo);
+    assert.equal(fs.readFileSync(primera.respaldo!, 'utf8'), 'a: 1\n');
+    assert.equal(fs.readFileSync(segunda.respaldo!, 'utf8'), 'b: 2\n');
   });
 
   test('sin perfil previo en la nube no hay respaldo', async () => {

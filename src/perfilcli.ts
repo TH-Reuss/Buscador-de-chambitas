@@ -87,12 +87,33 @@ export async function guardarPerfil(almacen: Almacen, archivo: string, opciones:
     if (previo !== null) {
       const marca = (opciones.ahora?.() ?? new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
       const nombre = nombrePerfil(opciones.perfil) || 'default';
-      respaldo = path.join(opciones.dirRespaldo ?? os.tmpdir(), `chambitas-perfil-${nombre}-${marca}.yaml`);
-      fs.writeFileSync(respaldo, previo, { encoding: 'utf8', mode: 0o600 });
+      // Por defecto, una subcarpeta privada (mkdtemp, 0700) para no usar nombres predecibles en el tmp
+      // compartido. Creación exclusiva ('wx'): nunca se pisa ni se sigue un archivo/enlace existente.
+      const carpeta = opciones.dirRespaldo ?? fs.mkdtempSync(path.join(os.tmpdir(), 'chambitas-'));
+      respaldo = escribirExclusivo(carpeta, `chambitas-perfil-${nombre}-${marca}`, previo);
     }
   }
-  await almacen.guardarPerfilYaml(texto);
+  try {
+    await almacen.guardarPerfilYaml(texto);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // Si la petición llegó al servidor pero se perdió la respuesta, el perfil pudo cambiar igual:
+    // hay que saber dónde quedó el anterior.
+    throw new Error(respaldo ? `${msg} (copia del perfil anterior: ${respaldo})` : msg);
+  }
   return { respaldo };
+}
+
+function escribirExclusivo(carpeta: string, base: string, contenido: string): string {
+  for (let n = 0; ; n++) {
+    const ruta = path.join(carpeta, `${base}${n ? `-${n}` : ''}.yaml`);
+    try {
+      fs.writeFileSync(ruta, contenido, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      return ruta;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 99) throw e;
+    }
+  }
 }
 
 export function mensajeGuardado(env: Record<string, string | undefined> = process.env): string {

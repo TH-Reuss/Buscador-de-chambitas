@@ -144,47 +144,71 @@ describe('panel — mutaciones serializadas', () => {
   // Almacén en memoria con latencia (como la nube): cargar devuelve copias, guardar hace upsert.
   function almacenLento() {
     let datos = [oferta('1')];
+    let cargas = 0;
+    const guardados: Oferta[] = [];
     const pausa = () => new Promise((ok) => setTimeout(ok, 15));
     const a: Almacen = {
       async leerPerfilYaml() { return null; },
       async guardarPerfilYaml() {},
       async cargarOfertas() {
+        cargas++;
         const copia = JSON.parse(JSON.stringify(datos)) as Oferta[];
         await pausa();
         return copia;
       },
       async guardarOfertas(cambiadas) {
         await pausa();
-        for (const c of cambiadas) datos = datos.map((o) => (o.id === c.id ? JSON.parse(JSON.stringify(c)) : o));
+        for (const c of cambiadas) {
+          guardados.push(JSON.parse(JSON.stringify(c)));
+          datos = datos.map((o) => (o.id === c.id ? JSON.parse(JSON.stringify(c)) : o));
+        }
       },
     };
-    return { a, leer: () => datos[0] };
+    return { a, leer: () => datos[0], cargas: () => cargas, guardados };
+  }
+
+  // Lanza la primera petición y espera a que ya esté dentro de la cola (empezó a cargar) antes de
+  // lanzar la segunda: el orden de llegada queda determinado, no depende de las conexiones HTTP.
+  async function enOrden<T>(primera: () => Promise<T>, yaEntro: () => boolean, segunda: () => Promise<T>): Promise<[T, T]> {
+    const p1 = primera();
+    while (!yaEntro()) await new Promise((ok) => setTimeout(ok, 1));
+    const p2 = segunda();
+    return Promise.all([p1, p2]);
   }
 
   test('dos clics simultáneos sobre la misma oferta no se pisan con una copia vieja', async () => {
-    const { a, leer } = almacenLento();
+    const { a, leer, cargas, guardados } = almacenLento();
     await levantar(a);
-    const [r1, r2] = await Promise.all([
-      post('/api/visitar', '{"id":"1","visitada":true}'),
-      post('/api/accion', '{"id":"1","estado":"guardada"}'),
-    ]);
+    const [r1, r2] = await enOrden(
+      () => post('/api/accion', '{"id":"1","estado":"guardada"}'),
+      () => cargas() >= 1,
+      () => post('/api/visitar', '{"id":"1","visitada":true}'),
+    );
     assert.equal(r1.status, 200);
     assert.equal(r2.status, 200);
-    // Orden de llegada: primero visitar, luego accion (que además limpia visitada). Ambos efectos deben verse.
+    // Sin cola, visitar cargaría la copia vieja (estado "nueva") y al guardarse desharía el "guardada".
+    assert.equal(guardados.length, 2);
+    assert.equal(guardados[1].estado, 'guardada');
     assert.equal(leer().estado, 'guardada');
-    assert.equal(leer().visitada, false);
+    assert.equal(leer().visitada, true);
   });
 
   test('una mutación que falla no bloquea las siguientes', async () => {
     const { a, leer } = almacenLento();
     let falla = true;
+    let entro = false;
     const original = a.cargarOfertas.bind(a);
     a.cargarOfertas = async () => {
-      if (falla) { falla = false; throw new Error('nube caída'); }
+      entro = true;
+      if (falla) { falla = false; await new Promise((ok) => setTimeout(ok, 15)); throw new Error('nube caída'); }
       return original();
     };
     await levantar(a);
-    const [r1, r2] = await Promise.all([post('/api/accion', '{"id":"1","estado":"guardada"}'), post('/api/accion', '{"id":"1","estado":"postulada"}')]);
+    const [r1, r2] = await enOrden(
+      () => post('/api/accion', '{"id":"1","estado":"guardada"}'),
+      () => entro,
+      () => post('/api/accion', '{"id":"1","estado":"postulada"}'),
+    );
     assert.equal(r1.status, 500);
     assert.equal(r2.status, 200);
     assert.equal(leer().estado, 'postulada');
@@ -205,7 +229,7 @@ describe('panel — mutaciones serializadas', () => {
 });
 
 describe('panel — arranque', () => {
-  test('escucha solo en 127.0.0.1', () => {
+  test('la constante HOST_PANEL (que panel.ts pasa a listen) es 127.0.0.1', () => {
     assert.equal(HOST_PANEL, '127.0.0.1');
   });
 
