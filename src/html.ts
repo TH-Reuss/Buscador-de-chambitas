@@ -293,7 +293,7 @@ function render() {
   if (!items.length) {
     const msg = (texto || hayFechaFiltro)
       ? 'Nada coincide con los filtros en esta pestaña.'
-      : 'No hay ofertas aquí.<br>' + (filtro==='nueva' ? 'Corre <b>npm run buscar</b> en la terminal, o mira la pestaña <b>Otras nuevas</b>.' : '');
+      : 'No hay ofertas aquí.<br>' + (filtro==='nueva' ? 'Corre <b>npm run scrapear</b> en la terminal, o mira la pestaña <b>Otras nuevas</b>.' : '');
     lista.innerHTML = '<div class="vacio">'+msg+'</div>';
     return;
   }

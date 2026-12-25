@@ -18,5 +18,5 @@ npm install
 
 Write-Host ""
 Write-Host "=== Listo ===" -ForegroundColor Green
-Write-Host "Para buscar ofertas:  npm run buscar" -ForegroundColor White
+Write-Host "Para buscar ofertas:  npm run scrapear" -ForegroundColor White
 Write-Host "Para abrir el panel:  npm run panel" -ForegroundColor White

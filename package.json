@@ -4,7 +4,7 @@
   "description": "Buscador personal de ofertas de empleo con tracking de postulaciones (sin APIs de pago)",
   "main": "dist/buscar.js",
   "scripts": {
-    "buscar": "ts-node src/buscar.ts",
+    "scrapear": "ts-node src/buscar.ts",
     "panel": "ts-node src/panel.ts",
     "exportar": "ts-node src/exportar.ts",
     "migrar": "ts-node src/migrar.ts",

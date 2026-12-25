@@ -85,7 +85,7 @@ Son **2 comandos**. Escríbelos en la misma ventana de PowerShell:
 
 **1) Buscar ofertas nuevas:**
 ```powershell
-npm run buscar
+npm run scrapear
 ```
 Entra a las páginas de empleo, filtra según tu perfil y guarda las nuevas.
 
@@ -101,7 +101,7 @@ Se abre solo en tu navegador. Ahí ves las ofertas y las marcas:
 > Deja esa ventana de PowerShell abierta mientras usas el panel.
 > Para cerrarlo, vuelves a la ventana y aprietas **Ctrl + C**.
 
-Y eso es todo. Cuando quieras ver si hay nuevas, corres `npm run buscar` otra vez. 🚀
+Y eso es todo. Cuando quieras ver si hay nuevas, corres `npm run scrapear` otra vez. 🚀
 
 ---
 
@@ -116,7 +116,7 @@ Y eso es todo. Cuando quieras ver si hay nuevas, corres `npm run buscar` otra ve
   Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
   ```
   (Solo afecta tu usuario y no necesita permisos de administrador.) Si prefieres no
-  cambiar nada, usa `npm.cmd run buscar` en lugar de `npm run buscar`.
+  cambiar nada, usa `npm.cmd run scrapear` en lugar de `npm run scrapear`.
 - **"No encontré profile.yaml"** → te saltaste el Paso 5. Copia
   `profile.example.yaml` a `profile.yaml`.
 - **No aparece ninguna oferta** → tus `busquedas`/`skills` son muy específicas, o

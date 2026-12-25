@@ -4,7 +4,7 @@
 //
 // Sin --perfil se devuelve undefined = el perfil por defecto (profile.yaml).
 //
-// Uso:  npm run buscar -- --perfil qa      → profile.qa.yaml
+// Uso:  npm run scrapear -- --perfil qa      → profile.qa.yaml
 //       npm run panel  -- --perfil amigo   → data/ofertas.amigo.json
 
 // Deja el nombre seguro para usarlo como parte de un nombre de archivo
@@ -43,7 +43,7 @@ export function perfilArg(argv: string[] = process.argv.slice(2)): string | unde
 // Debe ser un entero positivo. Si el usuario lo pidió pero el valor no sirve, se devuelve
 // un `error` (en vez de ignorarlo en silencio y buscar sin límite). Sin --dias → {}.
 //
-// Uso:  npm run buscar -- --dias 7
+// Uso:  npm run scrapear -- --dias 7
 export function leerDias(argv: string[] = process.argv.slice(2)): { dias?: number; error?: string } {
   const evaluar = (texto?: string): { dias?: number; error?: string } => {
     if (texto === undefined || texto.startsWith('--')) {
