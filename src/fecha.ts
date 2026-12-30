@@ -103,10 +103,23 @@ export function parseFechaDMY(texto?: string | null): string | undefined {
   return armarISO(Number(m[3]), Number(m[2]), Number(m[1]));
 }
 
+const MESES = [
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+
+// "30 de Diciembre de 2026" (formato de ChileTrabajos) → fecha ISO.
+export function parseFechaLarga(texto?: string | null): string | undefined {
+  const m = limpiar(texto ?? '').match(/^(\d{1,2}) de ([a-z]+) de (\d{4})$/);
+  if (!m) return undefined;
+  const mes = MESES.indexOf(m[2]) + 1;
+  return mes ? armarISO(Number(m[3]), mes, Number(m[1])) : undefined;
+}
+
 // Prueba todos los formatos de texto conocidos.
 export function parseFecha(texto?: string | null, ahora: Date = new Date()): string | undefined {
   if (!texto) return undefined;
-  return parseFechaISO(texto) ?? parseFechaDMY(texto) ?? parseFechaRelativa(texto, ahora);
+  return parseFechaISO(texto) ?? parseFechaDMY(texto) ?? parseFechaLarga(texto) ?? parseFechaRelativa(texto, ahora);
 }
 
 // Mapea el texto de fecha de una tarjeta a los campos de OfertaCruda.

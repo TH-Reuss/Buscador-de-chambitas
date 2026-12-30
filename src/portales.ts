@@ -22,7 +22,7 @@ export const PORTALES: Portal[] = [
   { clave: 'bebee', nombre: 'beBee', nota: 'Agregador: se solapa con otros portales (se deduplica) pero trae descripciones largas.' },
   { clave: 'trabajando', nombre: 'Trabajando.com', nota: 'Portal chileno generalista.' },
   { clave: 'trabajoorg', nombre: 'Trabajo.org', nota: 'Agregador con muchísimas ofertas de todo Chile.' },
-  { clave: 'chiletrabajos', nombre: 'ChileTrabajos', nota: 'Ignora la palabra clave: para perfiles tech aporta casi nada; útil solo para perfiles no técnicos.' },
+  { clave: 'chiletrabajos', nombre: 'ChileTrabajos', nota: 'Portal chileno generalista; las descripciones del listado son cortas.' },
 ];
 
 const CLAVES = PORTALES.map((p) => p.clave);

@@ -57,7 +57,7 @@ Edita **`profile.yaml`** (no necesitas tocar código):
 |---------------|---------|-----------------------------------------------------|
 | GetOnBoard    | API     | ✅ La más confiable (tech/remoto).                  |
 | Computrabajo  | Navegador | ✅ Funciona (mucha oferta en Chile).              |
-| ChileTrabajos | Navegador | ⚠️ Funciona pero su buscador es impreciso; el filtro limpia el ruido. |
+| ChileTrabajos | Navegador | ✅ Funciona (oferta local en Chile). |
 | Trabajando.com | Navegador | ✅ Funciona (oferta local en Chile).             |
 | Trabajo.org   | Navegador | ✅ Agregador con mucha oferta de todo Chile. Hay que buscar por su formulario (bloquea la URL directa). La fecha se lee de la página de cada oferta nueva (~2 s extra por oferta, máx. 30 por corrida). |
 | Laborum       | Navegador | ✅ Funciona (grupo Bumeran).                      |
@@ -91,7 +91,7 @@ Cada página lo soporta distinto:
 | Trabajando.com | no                                      | sí (texto relativo)                   |
 | Trabajo.org    | sí (1, 3 o 7 días)                      | sí, exacta (del detalle; solo ofertas nuevas, máx. 30 por corrida) |
 | Laborum        | sí (3, 4, 5, 6, 7, 15 días o 1 mes)     | aproximada (ver abajo)                |
-| ChileTrabajos  | no                                      | no                                    |
+| ChileTrabajos  | no                                      | sí (exacta)                           |
 
 - Donde el portal solo ofrece tramos fijos se pide el tramo **más chico que cubra**
   tus días (con `--dias 5` en LinkedIn se pide 7). Si pides más que el tramo mayor,
