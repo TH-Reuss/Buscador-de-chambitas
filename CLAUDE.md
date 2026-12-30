@@ -128,11 +128,15 @@ puerto fijo 4321, así que se usa **un panel a la vez** (no dos perfiles en para
     `www.computrabajo.com` fijos: cuál sirve depende de la red del usuario, y un host
     fijo da 404 en algunas). Los links de oferta se guardan sobre `.cl` y sin el
     fragmento `#lc=...`.
-  - `chiletrabajos.ts` — Playwright. URL de búsqueda: `/empleos?q=` (la vieja
-    `/trabajos?q=` ahora redirige a /404). OJO: su buscador **ignora la palabra
-    clave** y trae rubros random (no-tech: soldador, psicólogo, etc.), así que para
-    perfiles tech aporta ~0 (el filtro de skills los bota). Útil solo para perfiles
-    no-técnicos. Card: título/link en `h2.title a`, empresa+ciudad en `h3.meta`.
+  - `chiletrabajos.ts` — Playwright. URL de búsqueda: `/encuentra-un-empleo?2=<q>` (la del
+    formulario del sitio; el parámetro se llama literalmente `2`). NO usar `/empleos?q=`:
+    responde 200 con 30 avisos pero ignora la palabra clave, y así se perdían ofertas buenas
+    sin ningún aviso. **Pagina** de a 30 con el desplazamiento en la ruta
+    (`/encuentra-un-empleo/30?2=<q>`), hasta `MAX_PAGINAS` (4 = ~120 por término), con un solo
+    navegador. Card: título/link en `h2.title a`, empresa+ciudad en el primer `h3.meta`, fecha
+    ("30 de Diciembre de 2026") en el `h3.meta` con el ícono `.fa-calendar`. El sitio corta los
+    títulos largos con "…" y ahí se perdían skills (y palabras de `evitar`): `completarTitulo()`
+    recupera el resto desde el slug de la URL.
   - `trabajando.ts` — Playwright. El sitio es Nuxt (ofertas renderizadas por JS),
     selector `div.result-box-container` (título en `h2 a`, empresa `.type`,
     ubicación `.location`, descripción `.description`). Busca en
@@ -176,7 +180,7 @@ anterior. Las ofertas guardan `publicada_en` (ISO) y `fecha_aproximada?`.
   `/empleos-publicacion-menor-a-<3|4|5|6|7|15>-dias-busqueda-<q>.html` o
   `publicacion-menor-a-1-mes` (=30); "1 dia" y "30-dias" devuelven 0, por eso 1-3 → 3.
   Con paginación: `...-busqueda-<q>.html?page=N` (verificado en vivo; `urlListado()`).
-- Fecha por fuente: GetOnBoard `published_at` (unix); LinkedIn y beBee `time[datetime]`
+- Fecha por fuente: GetOnBoard `published_at` (unix); ChileTrabajos texto largo en español (`parseFechaLarga()`); LinkedIn y beBee `time[datetime]`
   (el texto puede venir vacío); Computrabajo texto relativo en `p.fs13.fc_aux`;
   Trabajando `.date` dentro de `.result-box-container`; Trabajo.org lee `datePosted` del JSON-LD `JobPosting` en el DETALLE de cada oferta nueva (`fechaDesdeDetalle()`);
   Laborum "Actualizado ..." = fecha APROXIMADA (`fecha_aproximada: true`); "Publicado/Publicada ..."
